@@ -38,3 +38,16 @@ uint8_t RB02_CheckfileExists(const char *filename);
 uint16_t RB02_SuggestedQNH(float GPSAltitudeMeters,int32_t CurrentPressure);
 float nmea_to_decimal(float nmea_coord);
 uint8_t nmeaChecksum(const char *s);
+
+// The barometric Variometer is kept in hundredths of a foot per second (BMP280
+// polled at 1 Hz). Displays labelled ft/min must convert it.
+int32_t RB02_VariometerFeetMin(int32_t variometer);
+// Needle angle on the analog vario face, LVGL 0.1-degree units, clamped so the
+// needle pegs on its own side instead of wrapping past the +/-2000 ft/min stop.
+#define RB02_VARIO_NEEDLE_PEG 1750
+int16_t RB02_VariometerNeedleAngle(int32_t variometer);
+// Plausibility of a barometer sample: pressure (Pa) inside the BMP280 operating
+// range 300..1100 hPa, altimeter (hundredths of feet) not below -1000 ft.
+#define RB02_BARO_MIN_PA 30000
+#define RB02_BARO_MAX_PA 110000
+uint8_t RB02_BarometerPlausible(int32_t pressurePa, int32_t altimeterHundredthsFeet);

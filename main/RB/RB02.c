@@ -1844,9 +1844,9 @@ void update_Variometer_lvgl_tick(lv_timer_t *t)
 {
   // 1.0.9 Variometer is *100 and 1Hz
   // Variometer => 0.01 Feet/Second => *60/100 => Feet/min
-  // UI 90° => 1000ft/min => 180° = 2000ft/min => 360° = 4000ft/min
-  // LVGL is *10 Degree;
-  int32_t VDegree = ((Variometer * 6.0 / 10.0) * 36.0 / 40);
+  // UI 90° => 1000ft/min => 180° = 2000ft/min, end of the face
+  // LVGL is *10 Degree; clamped so the needle pegs instead of wrapping around
+  int32_t VDegree = RB02_VariometerNeedleAngle(Variometer);
   lv_img_set_angle(Screen_Variometer_Cents, VDegree);
 }
 #endif
@@ -3009,7 +3009,7 @@ static void RB02_AltimeterQNHUpdated()
   snprintf(buf, sizeof(buf), "QNH: %u %.02f", (uint16_t)QNH, ((float)QNH) / 33.8639);
 #ifdef RB_ENABLE_ALD
   lv_label_set_text(Screen_Altitude_QNH2, buf);
-  snprintf(buf, sizeof(buf), "%+ld", Variometer);
+  snprintf(buf, sizeof(buf), "%+ld", RB02_VariometerFeetMin(Variometer));
   lv_label_set_text(Screen_Altitude_Variometer2, buf);
 #endif
   Barometer_Update();
@@ -5627,7 +5627,7 @@ void update_AltimeterDigital_lvgl_tick(lv_timer_t *t)
   char buf[10];
   // 1.0.9 Variometer is *100 and 1Hz
   // Variometer => 0.01 Feet/Second => *60/100 => Feet/min
-  snprintf(buf, sizeof(buf), "%+ld", Variometer);
+  snprintf(buf, sizeof(buf), "%+ld", RB02_VariometerFeetMin(Variometer));
   lv_label_set_text(Screen_Altitude_Variometer2, buf);
 
 #ifdef RB_ENABLE_GPS

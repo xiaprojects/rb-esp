@@ -260,6 +260,11 @@ uint8_t RB02_Config_NVS_Store_BluetoothSettings();
 #define NVS_KEY_BT_GPS              "usebtgps"
 
 void RB02_Config_Set_OperativeBluetooth(uint8_t operative);
+#ifdef RB_ENABLE_USB_FLARM
+void RB02_Config_Set_OperativeFlarm(uint8_t operative);
+// Operative_Flarm, cleared once $PFLAU has been missing for 5 seconds
+uint8_t RB02_Config_Get_OperativeFlarm(void);
+#endif
 #endif
 
 

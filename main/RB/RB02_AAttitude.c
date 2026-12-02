@@ -417,10 +417,12 @@ void RB02_AdvancedAttitude_Tick(RB02_AdvancedAttitude_Status *aaStatus, gps_t *g
     if (aaStatus->Variometer != Variometer)
     {
         aaStatus->Variometer = Variometer;
-        snprintf(buf, sizeof(buf), "%+ld", Variometer);
+        // Variometer is 0.01 ft/s; the label and the arcs (100 ft/min each) are ft/min
+        int32_t variometerFeetMin = RB02_VariometerFeetMin(Variometer);
+        snprintf(buf, sizeof(buf), "%+ld", variometerFeetMin);
         lv_label_set_text(aaStatus->lv_variometer, buf);
 
-        if (Variometer > 0)
+        if (variometerFeetMin > 0)
         {
             for (int position = 0; position < RB_AAT_ARC_NUMBERS / 2; position++)
             {
@@ -428,7 +430,7 @@ void RB02_AdvancedAttitude_Tick(RB02_AdvancedAttitude_Status *aaStatus, gps_t *g
             }
             for (int position = RB_AAT_ARC_NUMBERS / 2; position < RB_AAT_ARC_NUMBERS; position++)
             {
-                if ((Variometer / 100) > position - RB_AAT_ARC_NUMBERS / 2)
+                if ((variometerFeetMin / 100) > position - RB_AAT_ARC_NUMBERS / 2)
                 {
                     lv_obj_clear_flag(aaStatus->lv_right_arcs2[position], LV_OBJ_FLAG_HIDDEN);
                 }
@@ -440,13 +442,14 @@ void RB02_AdvancedAttitude_Tick(RB02_AdvancedAttitude_Status *aaStatus, gps_t *g
         }
         else
         {
-            for (int position = 0; position >= RB_AAT_ARC_NUMBERS / 2; position++)
+            // Clear the climb half (this loop never ran before, so climb arcs stayed lit in a descent)
+            for (int position = RB_AAT_ARC_NUMBERS / 2 + 1; position < RB_AAT_ARC_NUMBERS; position++)
             {
                 lv_obj_add_flag(aaStatus->lv_right_arcs2[position], LV_OBJ_FLAG_HIDDEN);
             }
             for (int position = RB_AAT_ARC_NUMBERS / 2; position >= 0; position--)
             {
-                if (-1 * (Variometer / 100) > (RB_AAT_ARC_NUMBERS / 2 - position))
+                if (-1 * (variometerFeetMin / 100) > (RB_AAT_ARC_NUMBERS / 2 - position))
                 {
                     lv_obj_clear_flag(aaStatus->lv_right_arcs2[position], LV_OBJ_FLAG_HIDDEN);
                 }

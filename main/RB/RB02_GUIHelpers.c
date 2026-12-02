@@ -170,3 +170,32 @@ uint8_t nmeaChecksum(const char *s)
     }
     return cs;
 }
+
+int32_t RB02_VariometerFeetMin(int32_t variometer)
+{
+    // 0.01 ft/s * 60 s/min / 100, rounded to nearest (the RB-09 slave stores
+    // fpm * 100 / 60, and 500 ft/min must read back as 500, not 499)
+    int64_t scaled = (int64_t)variometer * 60;
+    return (int32_t)((scaled + (scaled >= 0 ? 50 : -50)) / 100);
+}
+
+int16_t RB02_VariometerNeedleAngle(int32_t variometer)
+{
+    // Face: 1000 ft/min = 90 deg, so 0.9 tenths of a degree per ft/min.
+    // +/-2000 ft/min meet at 180 deg; peg short of it so climb and sink stay distinct.
+    int64_t angle = ((int64_t)variometer * 60 * 9) / (100 * 10);
+    if (angle > RB02_VARIO_NEEDLE_PEG)
+        angle = RB02_VARIO_NEEDLE_PEG;
+    if (angle < -RB02_VARIO_NEEDLE_PEG)
+        angle = -RB02_VARIO_NEEDLE_PEG;
+    return (int16_t)angle;
+}
+
+uint8_t RB02_BarometerPlausible(int32_t pressurePa, int32_t altimeterHundredthsFeet)
+{
+    if (pressurePa < RB02_BARO_MIN_PA || pressurePa > RB02_BARO_MAX_PA)
+        return 0;
+    if (altimeterHundredthsFeet < -100000)
+        return 0;
+    return 1;
+}

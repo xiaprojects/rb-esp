@@ -50,9 +50,31 @@ RB02_Status *singletonConfig()
     return rb02Status;
 }
 #ifdef RB_ENABLE_USB_FLARM
+#include "esp_timer.h"
+// A live FLARM sends $PFLAU every second. Without one for this long the USB link
+// is gone: the INOP comes back instead of the targets silently ageing out.
+#define RB02_FLARM_LINK_TIMEOUT_MS 5000u
+// Milliseconds in 32 bits: written by the USB task, read by the LVGL task, and a
+// 32-bit store cannot tear. Unsigned subtraction survives the 49-day wrap.
+static volatile uint32_t flarmLastSeenMs = 0;
+
 void RB02_Config_Set_OperativeFlarm(uint8_t operative)
 {
+    if (operative)
+    {
+        flarmLastSeenMs = (uint32_t)(esp_timer_get_time() / 1000);
+    }
     singletonConfig()->Operative_Flarm = operative;
+}
+
+uint8_t RB02_Config_Get_OperativeFlarm(void)
+{
+    if (singletonConfig()->Operative_Flarm == 0)
+    {
+        return 0;
+    }
+    uint32_t nowMs = (uint32_t)(esp_timer_get_time() / 1000);
+    return (uint32_t)(nowMs - flarmLastSeenMs) <= RB02_FLARM_LINK_TIMEOUT_MS ? 1 : 0;
 }
 #endif
 
