@@ -2030,6 +2030,20 @@ void memRandom(void *ptr, size_t size)
     }
 }
 
+#ifdef RB_ENABLE_GPS
+// 1.1.16 A GPS that stops talking keeps its last fix in Operative_GPS: drop it
+// after 5 seconds without a $GPRMC, on every screen that shows GPS data.
+#define RB02_GPS_TIMEOUT_US 5000000
+static inline void RB02_GPS_CheckTimeout(void)
+{
+  if ((esp_timer_get_time() - GPSLastSpeedKmhReceivedTick) > RB02_GPS_TIMEOUT_US)
+  {
+    Operative_GPS = 0;
+    singletonConfig()->NMEA_DATA.valid = false;
+  }
+}
+#endif
+
 void rb_increase_lvgl_tick(lv_timer_t *t)
 {
 
@@ -2316,12 +2330,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
       uint8_t isAttitudeDoNotNeedGPS = 1;
 #ifdef RB_ENABLE_GPS
       // 1.1.16 Enable the INOP in case the GPS is disconnected and does not trigger any data in 5 seconds
-      int64_t now = esp_timer_get_time();
-      int64_t isGPSTimeout = (now - GPSLastSpeedKmhReceivedTick);
-      if (isGPSTimeout > 5000000)
-      {
-        Operative_GPS = false;
-      }
+      RB02_GPS_CheckTimeout();
       isAttitudeDoNotNeedGPS = Operative_GPS;
 #endif
 #ifdef RB_ENABLE_SLAVE_DEVICE
@@ -2371,14 +2380,14 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     }
 #endif
 #ifdef RB_ENABLE_USB_FLARM
-    if (singletonConfig()->Operative_Flarm && OperativeWarningVisible == true)
+    if (RB02_Config_Get_OperativeFlarm() && OperativeWarningVisible == true)
     {
       lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
       OperativeWarningVisible = false;
     }
     else
     {
-      if (singletonConfig()->Operative_Flarm == 0 && OperativeWarningVisible == false)
+      if (RB02_Config_Get_OperativeFlarm() == 0 && OperativeWarningVisible == false)
       {
         lv_obj_clear_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
         OperativeWarningVisible = true;
@@ -2410,14 +2419,14 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     }
 #endif
 #ifdef RB_ENABLE_USB_FLARM
-    if (singletonConfig()->Operative_Flarm && OperativeWarningVisible == true)
+    if (RB02_Config_Get_OperativeFlarm() && OperativeWarningVisible == true)
     {
       lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
       OperativeWarningVisible = false;
     }
     else
     {
-      if (singletonConfig()->Operative_Flarm == 0 && OperativeWarningVisible == false)
+      if (RB02_Config_Get_OperativeFlarm() == 0 && OperativeWarningVisible == false)
       {
         lv_obj_clear_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
         OperativeWarningVisible = true;
@@ -2434,6 +2443,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   case RB02_TAB_SPD:
 #ifdef RB_ENABLE_UART
     uart_fetch_data();
+#endif
+#ifdef RB_ENABLE_GPS
+    RB02_GPS_CheckTimeout();
 #endif
     update_Speed_lvgl_tick(t);
     uint8_t operativeSpeed = Operative_GPS;
@@ -2487,6 +2499,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #ifdef RB_ENABLE_UART
     uart_fetch_data();
 #endif
+#ifdef RB_ENABLE_GPS
+    RB02_GPS_CheckTimeout();
+#endif
     RB02_GPSMap_Tick(&singletonConfig()->gpsMapStatus, &singletonConfig()->NMEA_DATA, t0);
     if (Operative_GPS && OperativeWarningVisible == true)
     {
@@ -2510,6 +2525,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   case RB02_TAB_TRK:
 #ifdef RB_ENABLE_UART
     uart_fetch_data();
+#endif
+#ifdef RB_ENABLE_GPS
+    RB02_GPS_CheckTimeout();
 #endif
     bool GyroWillUseTheGPS = false;
 
@@ -2633,6 +2651,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     // 1.1.16 The Attitude is assisted by GPS
     uint8_t isAttitudeDoNotNeedGPS = 1;
 #ifdef RB_ENABLE_GPS
+    RB02_GPS_CheckTimeout();
     isAttitudeDoNotNeedGPS = Operative_GPS;
 #endif
 #ifdef RB_ENABLE_SLAVE_DEVICE
