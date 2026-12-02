@@ -77,10 +77,19 @@ We added a "vibration" correction setup: please verify with your mechanic which 
 If you have problems check Youtube guides and try a "full clear" during flash
 
 ## License
-Community edition will be free for all builders and personal use as defined by the licensing model
- 
-Dual licensing for commercial agreement is available
 
-This project is licensed under DUAL license:
-1. the GNU AGPLv3. See the LICENSE file for details.
-2. commercial agreement
+RB-Avionics is open source and open design. This repository is dual-licensed by XIAPROJECTS SRL:
+
+1. **GNU Affero General Public License v3.0** (`AGPL-3.0-only`): the community edition, free for all
+   builders and personal use. The full text is in [agpl-3.0.txt](agpl-3.0.txt). If you distribute this software or a
+   modified version, or let others use a modified version over a network, you must offer them its
+   complete source code under the same licence.
+2. **Commercial licence** from XIAPROJECTS SRL, for products and services that cannot meet the
+   AGPL-3.0 terms, for example closed-source devices, firmware or services. Ask through
+   [www.rbavionics.com](https://www.rbavionics.com) or the [Discord community](https://discord.gg/G4u6kjmrUG).
+
+Copyright © 2024-2026 XIAPROJECTS SRL.
+
+The Espressif display and touch drivers are Apache-2.0, the Unity test framework in
+`test/host/unity/` is MIT, and the board drivers derived from the Waveshare example code keep their
+original terms.

@@ -61,12 +61,12 @@ lv_obj_t *RB02_Checklist_CreateScreen(lv_obj_t *parent, char *path)
     else
     {
 
-        char *buf = calloc(1, 4096);
+#define RB02_CHECKLIST_MAX 4096
+        char *buf = calloc(1, RB02_CHECKLIST_MAX);
         if (buf != NULL)
         {
-            memset(buf, 0, 4096);
             char line[128];
-            int16_t index = 0;
+            size_t index = 0;
             while (fgets(line, sizeof(line), f))
             {
                 // Single line load, works very well if you checklist is "tailored" <-- the best
@@ -82,8 +82,19 @@ lv_obj_t *RB02_Checklist_CreateScreen(lv_obj_t *parent, char *path)
                 // multiline with also support \n
                 if (true)
                 {
-                    memcpy(buf + index, line, strlen(line));
-                    index = index + strlen(line);
+                    // Truncate at the buffer, keeping the terminator: a larger
+                    // check.txt used to run off the end of the heap block.
+                    size_t len = strlen(line);
+                    if (len > RB02_CHECKLIST_MAX - 1 - index)
+                    {
+                        len = RB02_CHECKLIST_MAX - 1 - index;
+                    }
+                    memcpy(buf + index, line, len);
+                    index = index + len;
+                    if (index >= RB02_CHECKLIST_MAX - 1)
+                    {
+                        break;
+                    }
                 }
             }
             RB02_Checklist_Addline(parent, buf);

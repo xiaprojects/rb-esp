@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdint.h>
 #include "unity.h"
 #include "RB02_GUIHelpers.h"
 
@@ -192,6 +193,54 @@ void test_model_string_is_deterministic(void)
     TEST_ASSERT_EQUAL_STRING(a, b);
 }
 
+/* ---- Variometer units (0.01 ft/s -> ft/min) and needle clamp ---- */
+void test_vario_feet_min_converts_hundredths_of_ft_per_s(void)
+{
+    TEST_ASSERT_EQUAL_INT32(0, RB02_VariometerFeetMin(0));
+    TEST_ASSERT_EQUAL_INT32(600, RB02_VariometerFeetMin(1000));   /* 10 ft/s */
+    TEST_ASSERT_EQUAL_INT32(-600, RB02_VariometerFeetMin(-1000));
+    TEST_ASSERT_EQUAL_INT32(500, RB02_VariometerFeetMin(833));    /* RB09: 500 fpm * 100/60 */
+}
+
+void test_vario_needle_matches_face_inside_range(void)
+{
+    /* face: 1000 ft/min = 90 deg = 900 tenths */
+    TEST_ASSERT_EQUAL_INT16(900, RB02_VariometerNeedleAngle(1000 * 100 / 60 + 1));
+    TEST_ASSERT_EQUAL_INT16(-900, RB02_VariometerNeedleAngle(-(1000 * 100 / 60 + 1)));
+    TEST_ASSERT_EQUAL_INT16(0, RB02_VariometerNeedleAngle(0));
+}
+
+void test_vario_needle_pegs_instead_of_wrapping(void)
+{
+    /* 3000 ft/min would be 270 deg, i.e. pointing at the sink side */
+    TEST_ASSERT_EQUAL_INT16(RB02_VARIO_NEEDLE_PEG, RB02_VariometerNeedleAngle(3000 * 100 / 60));
+    TEST_ASSERT_EQUAL_INT16(-RB02_VARIO_NEEDLE_PEG, RB02_VariometerNeedleAngle(-3000 * 100 / 60));
+    TEST_ASSERT_EQUAL_INT16(RB02_VARIO_NEEDLE_PEG, RB02_VariometerNeedleAngle(INT32_MAX));
+    TEST_ASSERT_EQUAL_INT16(-RB02_VARIO_NEEDLE_PEG, RB02_VariometerNeedleAngle(INT32_MIN));
+}
+
+/* ---- Barometer plausibility ---- */
+void test_baro_plausible_above_12000_ft(void)
+{
+    /* ~15,000 ft: 572 hPa; the linear altimeter reads (1013-572)*30 = 13,230 ft */
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(57200, 1323000));
+    /* ~25,000 ft: 376 hPa */
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(37600, 1911000));
+}
+
+void test_baro_implausible_outside_sensor_range(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_BarometerPlausible(0, 3039750));
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_BarometerPlausible(29999, 2139000));
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_BarometerPlausible(110001, 0));
+}
+
+void test_baro_keeps_minus_1000_ft_floor(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(104600, -99000));
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_BarometerPlausible(104700, -100030));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -217,5 +266,11 @@ int main(void)
     RUN_TEST(test_model_string_has_no_duplicate_letters);
     RUN_TEST(test_model_string_reflects_active_build_flags);
     RUN_TEST(test_model_string_is_deterministic);
+    RUN_TEST(test_vario_feet_min_converts_hundredths_of_ft_per_s);
+    RUN_TEST(test_vario_needle_matches_face_inside_range);
+    RUN_TEST(test_vario_needle_pegs_instead_of_wrapping);
+    RUN_TEST(test_baro_plausible_above_12000_ft);
+    RUN_TEST(test_baro_implausible_outside_sensor_range);
+    RUN_TEST(test_baro_keeps_minus_1000_ft_floor);
     return UNITY_END();
 }

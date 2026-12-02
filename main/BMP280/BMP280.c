@@ -31,6 +31,7 @@
 #include "BMP280.h"
 #include "RB02_DriverFactory.h"
 #include "I2C_Driver.h"
+#include "RB02_GUIHelpers.h"
 #define BMP280_S64_t int64_t
 #define BMP280_U32_t uint32_t
 #define BMP280_S32_t int32_t
@@ -116,15 +117,9 @@ void Get_BMP280(void)
 
   // Altimeter is *100 feet
   int32_t AltimeterNew = (((QNH * 100) - bmp280Pressure) * 30.0);
-  // 1.1.6
-  if (AltimeterNew < -100000 || AltimeterNew > 1200000)
-  {
-    Operative_BMP280 = 0;
-  }
-  else
-  {
-    Operative_BMP280 = 1;
-  }
+  // 1.1.6 Plausibility, not a ceiling: the old 12,000 ft upper bound raised the
+  // INOP on a working sensor. Judge the pressure against the BMP280 range instead.
+  Operative_BMP280 = RB02_BarometerPlausible(bmp280Pressure, AltimeterNew);
   // Polling is 1Hz = 0.01 Feet/Second
   int32_t VariometerInstant = AltimeterNew - Altimeter;
   // 1.0.9 Variometer is filterd
