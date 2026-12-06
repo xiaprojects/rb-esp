@@ -13,6 +13,18 @@ The RB is the Open-source Aviation instruments suite, the models are divided by 
 
 More about in https://www.rbavionics.com and Discord community
 
+**Latest release: [1.7.3](https://github.com/xiaprojects/rb-esp/releases/tag/1.7.3)**, see the [release notes](docs/release-1.7.3.md).
+
+| Advanced Attitude | Altimeter | Vertical Speed | GPS Speed |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screens/rb02-advanced.png" width="200"> | <img src="docs/screens/rb02-altimeter.png" width="200"> | <img src="docs/screens/rb02-variometer.png" width="200"> | <img src="docs/screens/rb02-speed-inop.png" width="200"> |
+| **Digital Altimeter** | **Turn Coordinator** | **Gyro / Track** | **G-Meter** |
+| <img src="docs/screens/rb02-altimeter-digital.png" width="200"> | <img src="docs/screens/rb02-turn-slip.png" width="200"> | <img src="docs/screens/rb02-track-gyro-inop.png" width="200"> | <img src="docs/screens/rb02-gmeter.png" width="200"> |
+| **Timers & UTC Clock** | **Checklist** | **GPS Diagnostic** | **Vibration Setup** |
+| <img src="docs/screens/rb02-clock.png" width="200"> | <img src="docs/screens/rb02-checklist.png" width="200"> | <img src="docs/screens/rb02-gps-diag.png" width="200"> | <img src="docs/screens/rb02-vibration.png" width="200"> |
+
+_Real RB-02 screens from a 2.8" unit on the bench. With no GPS fix the INOP banner is lit on the GPS-assisted instruments._
+
 
 ## Community
 The RB Avionics is a complete avionics project which is supported by a huge community worldwide, read the Wiki and if you need support join the Discord channel.
@@ -24,23 +36,40 @@ Anyway if you are brave enough and you are well trained, you can built it yourse
 
 
 ### Features
-1. Customisable splash screen (image that can be displayed when ever you want) 
-3. GPS Speed, with KMH or KT configuration and colored arcs
-4. Attitude indicator GPS Assisted
-5. Advanced Attitude Indicator
-6. Altimeter with QNH settings
-7. Altimeter digital with GPS Altimeter comparation
-8. Slip & Turn with degree indicator
-9. Gyro based on Gyroscope assisted with GPS Track
-10. GPS Map based on BMP Tiles, you can load your map MapBox in the SDCard
-11. Variometer
-12. G-Meter with Max-Negative stored
-13. Timers: up to 3 timers with GPS UTC Clock
-14. Checklist loaded from SDCard
-15. Engine Hour Lifetime Chrono
-16. Traffic Radar display from BLE Stratux
-17. Traffic List from BLE Stratux
-18. Data Logger writer to SD card
+#### RB-02
+1. Customisable splash screen (image that can be displayed when ever you want)
+2. GPS Speed, with KMH or KT configuration and colored arcs
+3. Attitude indicator GPS Assisted
+4. Advanced Attitude Indicator with vertical speed arcs
+5. Altimeter with QNH settings and Auto QNH
+6. Altimeter digital with GPS Altimeter comparation
+7. Slip & Turn with degree indicator
+8. Gyro based on Gyroscope assisted with GPS Track
+9. GPS Map based on BMP Tiles, you can load your map MapBox in the SDCard
+10. Variometer
+11. G-Meter with Max-Negative stored
+12. Timers: up to 3 timers with GPS UTC Clock
+13. Checklist loaded from SDCard
+14. Engine Hour Lifetime Chrono
+15. Data Logger writer to SD card
+16. INOP warning when GPS, barometer or attitude data is lost
+
+#### RB-04 EMS
+<img src="docs/screens/rb04-ems-fahrenheit.png" width="240">
+
+1. Remote display with RB-01 or RB-03, over serial or USB
+2. Oil temperature, MAP, RPM, up to 4 cylinders CHT and EGT
+3. Green-Yellow-Red bars, Max-Min, Celsius or Fahrenheit
+
+#### RB-05 / RB-07 Traffic
+<img src="docs/screens/rb05-radar.png" width="240">
+
+1. Traffic Radar display from BLE Stratux or USB FLARM
+2. Traffic List
+3. INOP warning when the traffic source is lost
+
+#### RB-09 Slave Display
+1. Attitude and air data from RB-Simulator (PC) or RB-01 over USB, in place of the local IMU and barometer
 
 
 ### Requirements
@@ -63,6 +92,8 @@ We added a "vibration" correction setup: please verify with your mechanic which 
 3. GPS Status
 4. Bluetooth connection
 
+<img src="docs/screens/rb02-setup-full.png" width="620">
+
 ### Video
 - https://www.youtube.com/watch?v=9aCub_4hdxs
 - https://www.youtube.com/watch?v=8FwM3qiaDVQ
@@ -73,6 +104,9 @@ We added a "vibration" correction setup: please verify with your mechanic which 
 - flash_mode dio
 - flash_size 16MB
 - 0x0 Application Binary
+
+Each release ships every binary for three display pixel clocks: start with `20-UseThis`; if the display flickers
+or shows noise, try `19-Alternative1`, then `18-Alternative2`.
 
 If you have problems check Youtube guides and try a "full clear" during flash
 

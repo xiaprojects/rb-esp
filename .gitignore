@@ -9,3 +9,15 @@ managed_components/
 .vscode/
 .clangd
 .cache/
+# Commercial
+Keymaker-RB-07.py
+dependencies.lock
+main/RB/images/TrafficAircraftBlack.c
+main/RB/images/TrafficAircraftBlue.c
+main/RB/RB_LicenseKeygen.c
+main/RB/RB05_FlarmParser.c
+main/RB/RB05_Radar.c
+main/RB/RB05_Traffic.c
+main/RB/V0_VendorSplashScreen.c
+main/RB/V1_VendorSplashScreen.c
+docs/
