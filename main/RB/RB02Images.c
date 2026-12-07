@@ -94,6 +94,10 @@
 #ifdef RB_ENABLE_VAR
 // Variometer
 #include "RoundVariometer.c"
+#ifndef LV_ATTRIBUTE_IMG_FI_NEEDLE
+#include "fi_needle.c"
+#include "fi_needle_small.c"
+#endif
 #endif
 
 #ifdef RB_ENABLE_ALT

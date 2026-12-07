@@ -227,27 +227,28 @@ void test_rmc_time_with_centiseconds(void)
     TEST_ASSERT_EQUAL_UINT8(13, gps()->tim.second);
 }
 
-void test_known_issue_rmc_time_assumes_two_decimals(void)
+void test_rmc_time_with_any_number_of_decimals(void)
 {
-    /* nmea_RMC_UpdatedValueFor() case 1 splits the time field as if it always
-     * had exactly two decimals (u-blox "hhmmss.ss") and ignores decimalCounter.
-     * MediaTek-based receivers send "hhmmss.sss", others plain "hhmmss"; for
-     * those the UTC clock on the Clock screen (update_Clock_lvgl_tick) shows
-     * 61:51 or 00:06 instead of 06:15. Fix: divide finalNumber by
-     * 10^decimalCounter first, then split hh/mm/ss. */
-    static const char *const bodies[] = {
-        "GNRMC,061513.000,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A",
-        "GNRMC,061513,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A",
+    /* u-blox sends "hhmmss.ss", MediaTek-based receivers "hhmmss.sss", others
+     * plain "hhmmss" or a single decimal. The split used to assume two
+     * decimals, so the Clock screen showed 61:51 or 00:06 instead of 06:15. */
+    static const struct { const char *body; uint16_t ms; } cases[] = {
+        { "GNRMC,061513.000,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A", 0 },
+        { "GNRMC,061513.250,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A", 250 },
+        { "GNRMC,061513.25,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A", 250 },
+        { "GNRMC,061513.5,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A", 500 },
+        { "GNRMC,061513,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A", 0 },
+        { "GNRMC,235959.999,A,3427.18000,S,05835.40000,W,0.010,52.10,271026,,,A", 999 },
     };
-    bool wrong = false;
-    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
-        memset(&gps()->tim, 0, sizeof(gps()->tim));
-        feed(nmea(bodies[i]));
-        wrong |= gps()->tim.hour != 6 || gps()->tim.minute != 15 || gps()->tim.second != 13;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        memset(&gps()->tim, 0xAA, sizeof(gps()->tim));
+        feed(nmea(cases[i].body));
+        bool late = cases[i].ms == 999;
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(late ? 23 : 6, gps()->tim.hour, cases[i].body);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(late ? 59 : 15, gps()->tim.minute, cases[i].body);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(late ? 59 : 13, gps()->tim.second, cases[i].body);
+        TEST_ASSERT_EQUAL_UINT16_MESSAGE(cases[i].ms, gps()->tim.thousand, cases[i].body);
     }
-    if (wrong)
-        TEST_IGNORE_MESSAGE("known issue: RMC time assumes hhmmss.ss, wrong for hhmmss.sss and hhmmss (RB02.c)");
-    TEST_ASSERT_FALSE(wrong);
 }
 
 /* ---- $GPGGA ------------------------------------------------------------------ */
@@ -901,7 +902,7 @@ int main(void)
     RUN_TEST(test_rmc_truncated_read_does_not_deliver_a_partial_field);
     RUN_TEST(test_rmc_refreshes_the_gps_timeout);
     RUN_TEST(test_rmc_time_with_centiseconds);
-    RUN_TEST(test_known_issue_rmc_time_assumes_two_decimals);
+    RUN_TEST(test_rmc_time_with_any_number_of_decimals);
 
     RUN_TEST(test_gga_fix_quality_satellites_and_hdop);
     RUN_TEST(test_gga_lost_fix_clears_valid);

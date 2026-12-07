@@ -808,13 +808,35 @@ void nmea_RMC_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t d
   case 0: // $GPRMC
     /* code */
     break;
-  case 1: // UTC hhmmss.ss
+  case 1: // UTC hhmmss[.s...]: u-blox sends .ss, MediaTek .sss, some none
     if (finalNumber != 0)
     {
-      singletonConfig()->NMEA_DATA.tim.thousand = finalNumber % 100;
-      singletonConfig()->NMEA_DATA.tim.second = (finalNumber / 100) % 100;
-      singletonConfig()->NMEA_DATA.tim.minute = (finalNumber / 10000) % 100;
-      singletonConfig()->NMEA_DATA.tim.hour = (finalNumber / 1000000);
+      // Split off the fraction using decimalCounter instead of assuming two
+      // decimals, then keep it as milliseconds.
+      int32_t hhmmss = finalNumber;
+      int32_t fraction = 0;
+      int32_t scale = 1;
+      for (uint8_t c = 0; c < decimalCounter && scale < 1000000000; c++)
+      {
+        fraction += (hhmmss % 10) * scale;
+        hhmmss /= 10;
+        scale *= 10;
+      }
+      // fraction / scale seconds -> milliseconds
+      while (scale > 1000)
+      {
+        fraction /= 10;
+        scale /= 10;
+      }
+      while (scale < 1000)
+      {
+        fraction *= 10;
+        scale *= 10;
+      }
+      singletonConfig()->NMEA_DATA.tim.thousand = fraction;
+      singletonConfig()->NMEA_DATA.tim.second = hhmmss % 100;
+      singletonConfig()->NMEA_DATA.tim.minute = (hhmmss / 100) % 100;
+      singletonConfig()->NMEA_DATA.tim.hour = hhmmss / 10000;
     }
     /* code */
     break;

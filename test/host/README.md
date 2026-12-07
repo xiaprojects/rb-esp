@@ -152,7 +152,6 @@ Defects pinned there:
 
 | `test_known_issue_*` | Defect | Fix |
 |---|---|---|
-| `rmc_time_assumes_two_decimals` | the time field is split as `hhmmss.ss`; `hhmmss.sss` (MediaTek) and `hhmmss` give a wrong UTC clock | divide by 10^`decimalCounter` first |
 | `back_to_back_fixes_saturate_compensation` | `GPSDT` is receive time, so two fixes in one read put ±1.5 g / ±2 g into the attitude filter | take DT from the RMC time field |
 | `split_rmc_flips_the_hemisphere` | a read boundary on the `S`/`W` field leaves the position in the other hemisphere until the next fix | reassemble lines before parsing, as `RB05_FlarmParser_FeedStream()` does |
 | `uart_reads_split_across_sentences_drop_fixes` | same cause: about a third of fixes lose speed and track across 80–256 B reads | same |
