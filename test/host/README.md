@@ -166,7 +166,7 @@ sends:
 
 | Fixture | Profile | Sentences | Replayed by |
 |---|---|---|---|
-| `rbsim/rb04.nmea` | `rb04` | `$RBEMS` 5 Hz, `$RBCYL` 0.5 Hz, in RB-01's field order | `test_ems_parser` |
+| `rbsim/rb04.nmea` | `rb04` | `$RBEMS` 5 Hz, `$RBCYL` 0.5 Hz, in RB-01's field order (nine fields: no battery voltage, which RB-01 appends since #139) | `test_ems_parser` |
 | `rbsim/rb05.nmea` | `rb05` | `$GPRMC`, the `$PFLAA` lines and `$PFLAU`, 1 Hz | `test_traffic` |
 | `rbsim/rb09.nmea` | `rb09` | `$RBATT` 20 Hz, `$RBAIR` 10 Hz, `$GPRMC` + `$GPGGA` 5 Hz | `test_slave`, `test_gps` |
 
@@ -212,7 +212,6 @@ Defect pinned there:
 
 | `test_known_issue_*` | Defect | Fix |
 |---|---|---|
-| `rbems_from_rb01_fills_fuel_level_and_battery_from_other_fields` (`test_ems_parser`) | RB-01 and the simulator send nine `$RBEMS` fields, ending fuel pressure, fuel 1, fuel 2, as the comment in `RB04_NMEA_Parser.c` documents; the parser reads eight, so fuel pressure lands in `fuelLevel` and fuel 1 in `batteryVoltage`. No screen draws either yet | settle one layout |
 | `altimeter_is_linear_in_pressure` (`test_slave`) | `Get_BMP280()` and `RB09_Slave_Loop()` compute altitude at 30 ft/hPa: 154 ft high at 3000 ft, 507 ft low at 10000 ft on a standard day. The recording's 908 hPa at QNH 1017 shows 3270 ft, ISA 3102 ft | the ISA pressure law in both |
 | `relative_altitude_moves_in_100_m_steps` (`test_traffic`) | `z / (100) * 3.28084` divides integers first: the FL difference moves in 328 ft steps and reads up to 3 FL short. The simulator's target 132 m above shows +3FL, not +4FL | `z * 3.28084 / 100` |
 

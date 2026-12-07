@@ -107,8 +107,10 @@ typedef struct
     uint8_t oilPressure;
     int16_t coolantTemperature;
     int16_t outTemperature;
-    uint8_t fuelLevel;
-    uint8_t batteryVoltage;
+    uint8_t fuelPressure;    /* $RBEMS fields 7-10, named as RB-01 names them */
+    uint8_t fuel1;
+    uint8_t fuel2;
+    uint16_t batteryVoltage; /* tenths of a volt: RB-01 sends 12.6 */
     int16_t chtCelsius[RB_EMS_VERTICAL_BARS_NUMBER];
     int16_t egtCelsius[RB_EMS_VERTICAL_BARS_NUMBER];
     uint8_t obsoleteData; /* Incremented at each update, used to detect if data is fresh or not */

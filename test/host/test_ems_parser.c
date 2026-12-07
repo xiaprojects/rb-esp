@@ -1,13 +1,12 @@
 /*
  * Unit tests for RB04_NMEA_EMS_ParseData() in main/RB/RB04_NMEA_Parser.c.
  *
- * Sentence layout as implemented:
- *   $RBEMS,rpm,map,oilT,oilP,coolantT,outT,fuelLevel,batteryV*hh
+ * Sentence layout, as RB-01 sends it (roastbeef main/ems.go):
+ *   $RBEMS,rpm,map,oilT,oilP,coolantT,outT,fuelPressure,fuel1,fuel2,batteryV*hh
  *   $RBCYL,cht1,cht2,cht3,cht4,egt1,egt2,egt3,egt4*hh
  *
- * RB-01 and the RB Simulator send a different $RBEMS: the one the comment in
- * the source documents, with fuel pressure, fuel 1 and fuel 2 after outT.
- * See the RB Simulator section at the bottom.
+ * batteryV is volts with one decimal and is stored in tenths. RB-01 added it
+ * with #139; older RB-01s and the RB Simulator stop at fuel2.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,29 +35,59 @@ void tearDown(void) {}
 
 void test_rbems_full_sentence(void)
 {
-    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,45,124*70"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44,12.6*6F"));
     TEST_ASSERT_EQUAL_UINT16(2450, ems.rpm);
     TEST_ASSERT_EQUAL_UINT8(28, ems.manifoldPressure);
     TEST_ASSERT_EQUAL_INT16(85, ems.oilTemperature);
     TEST_ASSERT_EQUAL_UINT8(62, ems.oilPressure);
     TEST_ASSERT_EQUAL_INT16(90, ems.coolantTemperature);
     TEST_ASSERT_EQUAL_INT16(15, ems.outTemperature);
-    TEST_ASSERT_EQUAL_UINT8(45, ems.fuelLevel);
-    TEST_ASSERT_EQUAL_UINT8(124, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_UINT8(3, ems.fuelPressure);
+    TEST_ASSERT_EQUAL_UINT8(45, ems.fuel1);
+    TEST_ASSERT_EQUAL_UINT8(44, ems.fuel2);
+    TEST_ASSERT_EQUAL_UINT16(126, ems.batteryVoltage);
+}
+
+void test_rbems_from_an_older_rb01_leaves_battery_untouched(void)
+{
+    /* RB-01 before #139 sends nine fields, ending at fuel2. */
+    ems.batteryVoltage = 999;
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44*58"));
+    TEST_ASSERT_EQUAL_UINT8(3, ems.fuelPressure);
+    TEST_ASSERT_EQUAL_UINT8(45, ems.fuel1);
+    TEST_ASSERT_EQUAL_UINT8(44, ems.fuel2);
+    TEST_ASSERT_EQUAL_UINT16(999, ems.batteryVoltage);
+}
+
+void test_rbems_battery_voltage_in_tenths(void)
+{
+    static const struct { const char *s; uint16_t tenths; } cases[] = {
+        { "$RBEMS,1000,20,70,50,80,10,3,30,29,13.8", 138 },
+        { "$RBEMS,1000,20,70,50,80,10,3,30,29,12", 120 },
+        { "$RBEMS,1000,20,70,50,80,10,3,30,29,12.", 120 },
+        { "$RBEMS,1000,20,70,50,80,10,3,30,29,12.47", 124 }, /* further decimals dropped */
+        { "$RBEMS,1000,20,70,50,80,10,3,30,29,28.8", 288 },  /* 24 V system charging */
+        { "$RBEMS,1000,20,70,50,80,10,3,30,29,0.9", 9 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ems.batteryVoltage = 0;
+        TEST_ASSERT_EQUAL_UINT8(1, parse(cases[i].s));
+        TEST_ASSERT_EQUAL_UINT16_MESSAGE(cases[i].tenths, ems.batteryVoltage, cases[i].s);
+    }
 }
 
 void test_rbems_without_checksum_or_line_ending(void)
 {
-    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,1000,20,70,50,80,10,30,120"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,1000,20,70,50,80,10,3,30,29,13.8"));
     TEST_ASSERT_EQUAL_UINT16(1000, ems.rpm);
-    TEST_ASSERT_EQUAL_UINT8(120, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_UINT16(138, ems.batteryVoltage);
 }
 
 void test_rbems_with_crlf(void)
 {
-    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,1000,20,70,50,80,10,30,120*5A\r\n"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,1000,20,70,50,80,10,3,30,29,13.8*6C\r\n"));
     TEST_ASSERT_EQUAL_UINT16(1000, ems.rpm);
-    TEST_ASSERT_EQUAL_UINT8(120, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_UINT16(138, ems.batteryVoltage);
 }
 
 void test_rbems_negative_outside_temperature(void)
@@ -69,35 +98,40 @@ void test_rbems_negative_outside_temperature(void)
 
 void test_rbems_decimal_part_is_truncated(void)
 {
-    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450.7,28.9,85,62,90,15,45,12.4"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450.7,28.9,85,62,90,15,3.9,45.5,44.9,12.6"));
     TEST_ASSERT_EQUAL_UINT16(2450, ems.rpm);
     TEST_ASSERT_EQUAL_UINT8(28, ems.manifoldPressure);
-    TEST_ASSERT_EQUAL_UINT8(12, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_UINT8(3, ems.fuelPressure);
+    TEST_ASSERT_EQUAL_UINT8(45, ems.fuel1);
+    TEST_ASSERT_EQUAL_UINT8(44, ems.fuel2);
 }
 
 void test_rbems_empty_fields_parse_as_zero(void)
 {
     ems.rpm = 1234; ems.oilTemperature = 77;
-    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,,,,,,,,"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,,,,,,,,,,"));
     TEST_ASSERT_EQUAL_UINT16(0, ems.rpm);
     TEST_ASSERT_EQUAL_INT16(0, ems.oilTemperature);
 }
 
 void test_rbems_short_sentence_leaves_remaining_fields_untouched(void)
 {
-    ems.fuelLevel = 99; ems.batteryVoltage = 98;
+    ems.fuelPressure = 97; ems.fuel1 = 99; ems.fuel2 = 98; ems.batteryVoltage = 980;
     TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2000,25,80"));
     TEST_ASSERT_EQUAL_UINT16(2000, ems.rpm);
     TEST_ASSERT_EQUAL_UINT8(25, ems.manifoldPressure);
     TEST_ASSERT_EQUAL_INT16(80, ems.oilTemperature);
-    TEST_ASSERT_EQUAL_UINT8(99, ems.fuelLevel);
-    TEST_ASSERT_EQUAL_UINT8(98, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_UINT8(97, ems.fuelPressure);
+    TEST_ASSERT_EQUAL_UINT8(99, ems.fuel1);
+    TEST_ASSERT_EQUAL_UINT8(98, ems.fuel2);
+    TEST_ASSERT_EQUAL_UINT16(980, ems.batteryVoltage);
 }
 
 void test_rbems_extra_fields_are_ignored(void)
 {
-    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2000,25,80,50,80,10,30,120,999,888"));
-    TEST_ASSERT_EQUAL_UINT8(120, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2000,25,80,50,80,10,3,30,29,12.6,999,888"));
+    TEST_ASSERT_EQUAL_UINT8(29, ems.fuel2);
+    TEST_ASSERT_EQUAL_UINT16(126, ems.batteryVoltage);
 }
 
 /* ---- $RBCYL ------------------------------------------------------------- */
@@ -218,7 +252,8 @@ void test_known_issue_unrelated_sentence_marks_data_fresh(void)
 
 /* fixtures/rbsim/rb04.nmea is what the RB Simulator sends an RB-04, recorded
  * by tools/record_rbsim.sh. It writes $RBEMS in RB-01's order, roastbeef
- * main/ems.go makeRBEMSString(), not in the order this parser reads. */
+ * main/ems.go makeRBEMSString(), as RB-01 did before #139: nine fields, no
+ * battery voltage. */
 enum { RB01_RPM, RB01_MAP, RB01_OIL_T, RB01_OIL_P, RB01_COOLANT_T, RB01_OUT_T,
        RB01_FUEL_P, RB01_FUEL_1, RB01_FUEL_2, RB01_RBEMS_FIELDS };
 
@@ -267,7 +302,7 @@ void test_rbsim_rb04_every_line_is_parsed(void)
     TEST_ASSERT_EQUAL_UINT8(0, ems.obsoleteData);
 }
 
-/* What RB04_EMS_Tick() draws, and the two fields both layouts agree on */
+/* Every $RBEMS field the recording carries, and the $RBCYL ones */
 void test_rbsim_rb04_reaches_what_the_screen_shows(void)
 {
     replay_rb04();
@@ -277,6 +312,9 @@ void test_rbsim_rb04_reaches_what_the_screen_shows(void)
     TEST_ASSERT_EQUAL_INT16(last_rb04_field("RBEMS", RB01_OUT_T), ems.outTemperature);
     TEST_ASSERT_EQUAL_UINT8(last_rb04_field("RBEMS", RB01_OIL_P), ems.oilPressure);
     TEST_ASSERT_EQUAL_INT16(last_rb04_field("RBEMS", RB01_COOLANT_T), ems.coolantTemperature);
+    TEST_ASSERT_EQUAL_UINT8(last_rb04_field("RBEMS", RB01_FUEL_P), ems.fuelPressure);
+    TEST_ASSERT_EQUAL_UINT8(last_rb04_field("RBEMS", RB01_FUEL_1), ems.fuel1);
+    TEST_ASSERT_EQUAL_UINT8(last_rb04_field("RBEMS", RB01_FUEL_2), ems.fuel2);
     for (int c = 0; c < RB_EMS_VERTICAL_BARS_NUMBER; c++)
     {
         TEST_ASSERT_EQUAL_INT16(last_rb04_field("RBCYL", c), ems.chtCelsius[c]);
@@ -284,34 +322,22 @@ void test_rbsim_rb04_reaches_what_the_screen_shows(void)
     }
 }
 
-void test_known_issue_rbems_from_rb01_fills_fuel_level_and_battery_from_other_fields(void)
+void test_rbsim_rb04_from_rb01_fills_the_fuel_fields_not_the_battery(void)
 {
-    /* RB-01 (roastbeef ems.go) and the RB Simulator send nine $RBEMS fields,
-     * ending fuelPressure, fuel1, fuel2, as the comment at the top of
-     * RB04_NMEA_Parser.c also documents. The parser reads eight, the 7th into
-     * fuelLevel and the 8th into batteryVoltage: an RB-04 fed by RB-01 holds
-     * the fuel pressure as its fuel level and the left tank as its battery
-     * voltage, and drops the right tank. RB04_EMS_Tick() draws neither field
-     * yet, so nothing wrong is on screen today. Fix: settle one layout, by
-     * parsing RB-01's (fuel pressure and both tanks in RB04_EMSData, no
-     * battery) or by changing both senders. Five of the $RBEMS tests above
-     * encode the parser's current reading and change with it. */
-    ems.fuelLevel = 0xA5;
-    ems.batteryVoltage = 0xA5;
-    const char *line = last_rb04("RBEMS");
-    parse(line);
+    /* #139: the parser read eight fields, so an RB-04 fed by RB-01 held the
+     * fuel pressure as its fuel level and fuel 1 as its battery voltage, and
+     * dropped fuel 2. The recording has no battery field: it stays untouched. */
+    ems.batteryVoltage = 999;
+    replay_rb04();
     int fuelPressure = last_rb04_field("RBEMS", RB01_FUEL_P);
     int fuel1 = last_rb04_field("RBEMS", RB01_FUEL_1);
-    if (ems.fuelLevel == fuelPressure || ems.batteryVoltage == fuel1)
-    {
-        static char msg[200];
-        snprintf(msg, sizeof(msg),
-                 "known issue: %s in RB-01's order gives fuelLevel %u (its fuel pressure) and batteryVoltage %u (its fuel 1) (RB04_NMEA_Parser.c)",
-                 line, ems.fuelLevel, ems.batteryVoltage);
-        TEST_IGNORE_MESSAGE(msg);
-    }
-    TEST_ASSERT_NOT_EQUAL(fuelPressure, ems.fuelLevel);
-    TEST_ASSERT_NOT_EQUAL(fuel1, ems.batteryVoltage);
+    int fuel2 = last_rb04_field("RBEMS", RB01_FUEL_2);
+    TEST_ASSERT_TRUE_MESSAGE(fuelPressure != fuel1 && fuel1 != fuel2 && fuelPressure != fuel2,
+                             "the recording must tell the three fields apart");
+    TEST_ASSERT_EQUAL_UINT8(fuelPressure, ems.fuelPressure);
+    TEST_ASSERT_EQUAL_UINT8(fuel1, ems.fuel1);
+    TEST_ASSERT_EQUAL_UINT8(fuel2, ems.fuel2);
+    TEST_ASSERT_EQUAL_UINT16(999, ems.batteryVoltage);
 }
 
 int main(void)
@@ -319,6 +345,8 @@ int main(void)
     rb04 = fixture_lines_load(RB_TEST_DIR "/fixtures/rbsim/rb04.nmea");
     UNITY_BEGIN();
     RUN_TEST(test_rbems_full_sentence);
+    RUN_TEST(test_rbems_from_an_older_rb01_leaves_battery_untouched);
+    RUN_TEST(test_rbems_battery_voltage_in_tenths);
     RUN_TEST(test_rbems_without_checksum_or_line_ending);
     RUN_TEST(test_rbems_with_crlf);
     RUN_TEST(test_rbems_negative_outside_temperature);
@@ -342,7 +370,7 @@ int main(void)
     RUN_TEST(test_rbsim_rb04_recording_is_what_the_tests_assume);
     RUN_TEST(test_rbsim_rb04_every_line_is_parsed);
     RUN_TEST(test_rbsim_rb04_reaches_what_the_screen_shows);
-    RUN_TEST(test_known_issue_rbems_from_rb01_fills_fuel_level_and_battery_from_other_fields);
+    RUN_TEST(test_rbsim_rb04_from_rb01_fills_the_fuel_fields_not_the_battery);
     int failures = UNITY_END();
     fixture_lines_free(&rb04);
     return failures;

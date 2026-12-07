@@ -44,9 +44,9 @@
 /*
 Example of parsing an NMEA sentence for EMS data. The actual implementation will depend on the specific NMEA sentences being used and the format of the data within those sentences.
 
-$RBEMS,1234,56,78,90,12,34,56,78,79*hh
+$RBEMS,1234,56,78,90,12,34,56,78,79,12.6*hh
 
-Where:
+The order RB-01 (roastbeef main/ems.go makeRBEMSString) sends. Where:
 - 1234 = RPM
 - 56 = Manifold Pressure
 - 78 = Oil Temperature
@@ -54,8 +54,10 @@ Where:
 - 12 = Coolant Temperature
 - 34 = Out Temperature
 - 56 = Fuel Pressure
-- 78 = Fuel level left
-- 79 = Fuel level right
+- 78 = Fuel 1
+- 79 = Fuel 2
+- 12.6 = Battery Voltage, volts with one decimal (sent by RB-01 since #139;
+         older RB-01s stop at Fuel 2 and the field stays untouched)
 - *hh = Checksum
 
 $RBCYL,123,135,100,120,700,750,735,800*hh
@@ -96,6 +98,64 @@ static int16_t parse_int_token(const char *s, size_t len)
     return sign * value;
 }
 
+/* Tenths: "12.6" -> 126, "12" -> 120, "-0.5" -> -5. Further decimals are dropped. */
+static int16_t parse_tenths_token(const char *s, size_t len)
+{
+    int16_t value = parse_int_token(s, len) * 10;
+    size_t i = 0;
+    while (i < len && s[i] != '.')
+        i++;
+    if (i + 1 < len && s[i + 1] >= '0' && s[i + 1] <= '9')
+    {
+        int16_t tenth = s[i + 1] - '0';
+        value += (s[0] == '-') ? -tenth : tenth;
+    }
+    return value;
+}
+
+/* One $RBEMS field into emsData, by its position after the sentence name. */
+static void RB04_EMS_SetField(RB04_EMSData *emsData, int field, const char *tok, size_t len)
+{
+    if (field == 9)
+    {
+        emsData->batteryVoltage = (uint16_t)parse_tenths_token(tok, len);
+        return;
+    }
+    int16_t val = parse_int_token(tok, len);
+    switch (field)
+    {
+    case 0:
+        emsData->rpm = (uint16_t)val;
+        break;
+    case 1:
+        emsData->manifoldPressure = (uint8_t)val;
+        break;
+    case 2:
+        emsData->oilTemperature = val;
+        break;
+    case 3:
+        emsData->oilPressure = (uint8_t)val;
+        break;
+    case 4:
+        emsData->coolantTemperature = val;
+        break;
+    case 5:
+        emsData->outTemperature = val;
+        break;
+    case 6:
+        emsData->fuelPressure = (uint8_t)val;
+        break;
+    case 7:
+        emsData->fuel1 = (uint8_t)val;
+        break;
+    case 8:
+        emsData->fuel2 = (uint8_t)val;
+        break;
+    default:
+        break;
+    }
+}
+
 uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *emsData)
 {
     if (data == NULL || len == 0 || emsData == NULL)
@@ -122,36 +182,7 @@ uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *
             {
                 if (*q == ',')
                 {
-                    int16_t val = parse_int_token(tok, (size_t)(q - tok));
-                    switch (field)
-                    {
-                    case 0:
-                        emsData->rpm = val;
-                        break;
-                    case 1:
-                        emsData->manifoldPressure = val;
-                        break;
-                    case 2:
-                        emsData->oilTemperature = val;
-                        break;
-                    case 3:
-                        emsData->oilPressure = val;
-                        break;
-                    case 4:
-                        emsData->coolantTemperature = val;
-                        break;
-                    case 5:
-                        emsData->outTemperature = val;
-                        break;
-                    case 6:
-                        emsData->fuelLevel = val;
-                        break;
-                    case 7:
-                        emsData->batteryVoltage = val;
-                        break;
-                    default:
-                        break;
-                    }
+                    RB04_EMS_SetField(emsData, field, tok, (size_t)(q - tok));
                     field++;
                     tok = q + 1;
                 }
@@ -160,36 +191,7 @@ uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *
             /* Last token before '*' or EOL */
             if (tok < q)
             {
-                int val = parse_int_token(tok, (size_t)(q - tok));
-                switch (field)
-                {
-                case 0:
-                    emsData->rpm = (uint16_t)val;
-                    break;
-                case 1:
-                    emsData->manifoldPressure = (uint8_t)val;
-                    break;
-                case 2:
-                    emsData->oilTemperature = (int8_t)val;
-                    break;
-                case 3:
-                    emsData->oilPressure = (uint8_t)val;
-                    break;
-                case 4:
-                    emsData->coolantTemperature = (int8_t)val;
-                    break;
-                case 5:
-                    emsData->outTemperature = (int8_t)val;
-                    break;
-                case 6:
-                    emsData->fuelLevel = (uint8_t)val;
-                    break;
-                case 7:
-                    emsData->batteryVoltage = (uint8_t)val;
-                    break;
-                default:
-                    break;
-                }
+                RB04_EMS_SetField(emsData, field, tok, (size_t)(q - tok));
             }
             parsed = 1;
             p = q;
