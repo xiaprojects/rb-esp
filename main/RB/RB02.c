@@ -795,6 +795,13 @@ void nmea_GGA_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t d
 
 #define DEG2RAD (3.14159265359f / 180.0f)
 #define G 9.81f
+// UTC of the fix the attitude compensation last used, ms of day (-1: none yet).
+// The time step between fixes comes from the fixes' own time field, not from
+// when their bytes were parsed: two fixes in one UART read are parsed
+// microseconds apart and gave hundreds of g. Steps above the limit are a GPS
+// outage, where a speed change says nothing about the current acceleration.
+#define GPS_COMP_MAX_DT_MS 3000
+static int32_t GPSLastFixMsOfDay = -1;
 void nmea_RMC_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t decimalCounter)
 {
 
@@ -888,6 +895,15 @@ void nmea_RMC_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t d
     GPSLateralYAcceleration = 0;
     GPSAccelerationForAttitudeCompensation = 0;
     singletonConfig()->NMEA_DATA.cog = conversionValue;
+    {
+      const gps_time_t *t = &singletonConfig()->NMEA_DATA.tim;
+      int32_t fixMsOfDay = ((t->hour * 60 + t->minute) * 60 + t->second) * 1000 + t->thousand;
+      int32_t dtMs = GPSLastFixMsOfDay < 0 ? 0 : fixMsOfDay - GPSLastFixMsOfDay;
+      if (dtMs < 0)
+        dtMs += 86400000; // midnight
+      GPSDT = (int64_t)dtMs * 1000;
+      GPSLastFixMsOfDay = fixMsOfDay;
+    }
     if (singletonConfig()->NMEA_DATA.cog > 0 && GPSCurrentSpeedKmhForAttitudeComponesation > 3)
     {
 
@@ -898,7 +914,7 @@ void nmea_RMC_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t d
         FusionAHRSDeltaTrackFromGPS -= 360.0f;
       if (FusionAHRSDeltaTrackFromGPS < -180.0f)
         FusionAHRSDeltaTrackFromGPS += 360.0f;
-      if (GPSAccelerationForAttitudeCompensationEnabled == true)
+      if (GPSAccelerationForAttitudeCompensationEnabled == true && GPSDT > 0 && GPSDT <= GPS_COMP_MAX_DT_MS * 1000LL)
       {
 
         // Front G during takeoff and brakes
@@ -956,7 +972,6 @@ void nmea_RMC_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t d
 uint16_t nmea_RMC_mini_parser(const uint8_t *sentence, uint16_t length)
 {
   int64_t now = esp_timer_get_time();
-  GPSDT = (now - GPSLastSpeedKmhReceivedTick);
 
   int8_t csvCounter = 0;
   int8_t decimalCounter = 0;

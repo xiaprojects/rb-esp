@@ -150,14 +150,11 @@ independent parser rather than hard-coded. It is replayed as:
 parser runs, so two sentences in one read are parsed microseconds apart, as
 on the device.
 
-Defect pinned there:
-
-| `test_known_issue_*` | Defect | Fix |
-|---|---|---|
-| `back_to_back_fixes_saturate_compensation` | `GPSDT` is receive time, so two fixes in one read put ±1.5 g / ±2 g into the attitude filter | take DT from the RMC time field |
-
-Each was checked against a prototype fix applied to a copy of the slice: it
-becomes a passing assertion and the rest of the suite still passes.
+No GPS defect is pinned any more. The time-decimals, split-sentence and
+back-to-back-fix defects that were pinned here are fixed, and their tests now
+assert the fixed behaviour. The attitude compensation takes its time step from
+the fixes' UTC times (`GPSLastFixMsOfDay`, reset in `setUp()`), not from when
+they were parsed.
 
 ## RB Simulator recordings
 

@@ -139,6 +139,7 @@ void setUp(void)
     GPSDT = 0;
     GPSLastSpeedKmhReceivedTick = -20000000; /* RB02.c's initial value */
     nmeaCarryLen = 0; /* the partial sentence NMEA_ParseBuffer() keeps between reads */
+    GPSLastFixMsOfDay = -1; /* UTC of the last fix the compensation used */
     FusionAHRSDeltaTrackFromGPS = 0;
     GPSLastTrack = 0;
     GPSLastSpeedKmhForAttitudeComponesation = 0;
@@ -363,15 +364,14 @@ void test_compensation_switched_off_stays_zero(void)
     TEST_ASSERT_EQUAL_FLOAT(0.0f, GPSLateralYAcceleration);
 }
 
-void test_known_issue_back_to_back_fixes_saturate_compensation(void)
+void test_back_to_back_fixes_use_the_fix_time_step(void)
 {
-    /* GPSDT is the gap between two nmea_RMC_mini_parser() calls, not between
-     * the fixes' UTC stamps. Two $GPRMC in one read - a 5-10 Hz receiver, or
-     * any stall of the 100 ms tick - are parsed microseconds apart, so an
-     * ordinary 1 kt/s, 1.5 deg/s change computes as hundreds of g and lands on
-     * the +-1.5 g / +-2 g clamps. QMI8658.c subtracts both from the
-     * accelerometer before the Madgwick update until the next fix. Fix: take DT
-     * from the RMC time field (already parsed in case 1). */
+    /* Two $GPRMC in one read - a 5-10 Hz receiver, or any stall of the 100 ms
+     * tick - are parsed microseconds apart. GPSDT used to be that parse gap,
+     * so an ordinary 1 kt/s, 1.5 deg/s change computed as hundreds of g and
+     * landed on the +-1.5 g / +-2 g clamps, which QMI8658.c subtracts from the
+     * accelerometer before the Madgwick update. It is now the gap between the
+     * fixes' own UTC times. */
     feed_at_ms(10000, nmea("GNRMC,134510.00,A,3427.18000,S,05835.40000,W,100.000,52.00,271026,,,A"));
 
     char read[256];
@@ -384,16 +384,45 @@ void test_known_issue_back_to_back_fixes_saturate_compensation(void)
 
     float along = 1.0f * 1.852f / 3.6f / 9.81f;                                       /* 1 kt/s */
     float across = (100.2f * 1.852f / 3.6f) * (1.5f * 3.14159265f / 180.0f) / 9.81f;  /* 1.5 deg/s */
-    if (fabsf(GPSAccelerationForAttitudeCompensation - along) > 0.02f ||
-        fabsf(GPSLateralYAcceleration - across) > 0.02f) {
-        static char msg[160];
-        snprintf(msg, sizeof(msg),
-                 "known issue: two fixes in one read give %.2f g / %.2f g instead of %.2f g / %.2f g (RB02.c GPSDT)",
-                 GPSAccelerationForAttitudeCompensation, GPSLateralYAcceleration, along, across);
-        TEST_IGNORE_MESSAGE(msg);
-    }
+    TEST_ASSERT_EQUAL_INT64(100000, GPSDT);
     TEST_ASSERT_FLOAT_WITHIN(0.02f, along, GPSAccelerationForAttitudeCompensation);
     TEST_ASSERT_FLOAT_WITHIN(0.02f, across, GPSLateralYAcceleration);
+}
+
+void test_late_read_uses_the_fix_time_step(void)
+{
+    /* Fixes 1 s apart in UTC whose bytes arrive 3 s apart. */
+    feed_at_ms(10000, nmea("GNRMC,134510.00,A,3427.18000,S,05835.40000,W,40.000,52.10,271026,,,A"));
+    feed_at_ms(13000, nmea("GNRMC,134511.00,A,3427.17000,S,05835.39000,W,50.000,52.10,271026,,,A"));
+    TEST_ASSERT_FLOAT_WITHIN(0.005f, 10.0f * 1.852f / 3.6f / 9.81f, GPSAccelerationForAttitudeCompensation);
+}
+
+void test_compensation_step_across_midnight(void)
+{
+    feed_at_ms(10000, nmea("GNRMC,235959.90,A,3427.18000,S,05835.40000,W,100.000,52.00,271026,,,A"));
+    feed_at_ms(10200, nmea("GNRMC,000000.10,A,3427.17400,S,05835.39200,W,100.200,52.00,281026,,,A"));
+    TEST_ASSERT_EQUAL_INT64(200000, GPSDT);
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 1.0f * 1.852f / 3.6f / 9.81f, GPSAccelerationForAttitudeCompensation);
+}
+
+void test_no_compensation_without_a_usable_time_step(void)
+{
+    static const struct { const char *why; const char *second; } cases[] = {
+        { "repeated time", "GNRMC,134510.00,A,3427.17000,S,05835.39000,W,50.000,60.00,271026,,,A" },
+        { "30 s gap",      "GNRMC,134540.00,A,3427.17000,S,05835.39000,W,50.000,60.00,271026,,,A" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        setUp();
+        feed_at_ms(10000, nmea("GNRMC,134510.00,A,3427.18000,S,05835.40000,W,40.000,52.10,271026,,,A"));
+        feed_at_ms(11000, nmea(cases[i].second));
+        TEST_ASSERT_EQUAL_FLOAT_MESSAGE(0.0f, GPSAccelerationForAttitudeCompensation, cases[i].why);
+        TEST_ASSERT_EQUAL_FLOAT_MESSAGE(0.0f, GPSLateralYAcceleration, cases[i].why);
+    }
+    /* First fix after boot: nothing to compare with. */
+    setUp();
+    feed_at_ms(10000, nmea("GNRMC,134510.00,A,3427.18000,S,05835.40000,W,40.000,52.10,271026,,,A"));
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, GPSAccelerationForAttitudeCompensation);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, GPSLateralYAcceleration);
 }
 
 /* ---- NMEA_ParseBuffer() ------------------------------------------------------- */
@@ -943,7 +972,10 @@ int main(void)
     RUN_TEST(test_longitudinal_acceleration_from_successive_fixes);
     RUN_TEST(test_lateral_acceleration_through_north);
     RUN_TEST(test_compensation_switched_off_stays_zero);
-    RUN_TEST(test_known_issue_back_to_back_fixes_saturate_compensation);
+    RUN_TEST(test_back_to_back_fixes_use_the_fix_time_step);
+    RUN_TEST(test_late_read_uses_the_fix_time_step);
+    RUN_TEST(test_compensation_step_across_midnight);
+    RUN_TEST(test_no_compensation_without_a_usable_time_step);
 
     RUN_TEST(test_parse_buffer_picks_rmc_and_gga_out_of_a_burst);
     RUN_TEST(test_parse_buffer_accepts_gp_and_gn_talkers);
