@@ -107,7 +107,7 @@ static void parse_read(const char *data, size_t n, uint8_t source)
     TEST_ASSERT_TRUE(n <= READ_MAX);
     memcpy(buf, data, n);
     buf[n] = 0;
-    if (n > 1)
+    if (n > 0)
         NMEA_ParseBuffer(buf, (int)n, source);
 }
 
@@ -138,6 +138,7 @@ void setUp(void)
     QNH = 1013.0f;
     GPSDT = 0;
     GPSLastSpeedKmhReceivedTick = -20000000; /* RB02.c's initial value */
+    nmeaCarryLen = 0; /* the partial sentence NMEA_ParseBuffer() keeps between reads */
     FusionAHRSDeltaTrackFromGPS = 0;
     GPSLastTrack = 0;
     GPSLastSpeedKmhForAttitudeComponesation = 0;
@@ -488,45 +489,84 @@ void test_bluetooth_gps_is_ignored_unless_selected(void)
 
 /* ---- A sentence split across two reads ---------------------------------------- */
 
-void test_known_issue_split_rmc_flips_the_hemisphere(void)
+void test_split_rmc_keeps_the_hemisphere(void)
 {
-    /* Neither uart_fetch_data() path (UART driver or NavCore stream buffer)
-     * reassembles sentences: a read hands NMEA_ParseBuffer() whatever bytes
-     * arrived, and an $xxRMC cut by the read boundary is parsed up to the cut,
-     * its tail dropped for lack of a '$'. Latitude and longitude are written
-     * unsigned and only negated when the S/W field arrives, so a cut on or just
-     * after that letter leaves the aircraft in the opposite hemisphere until
-     * the next complete fix. Fix: reassemble lines before parsing, as
-     * RB05_FlarmParser_FeedStream() does for BLE traffic. */
+    /* A read hands NMEA_ParseBuffer() whatever bytes arrived. Latitude and
+     * longitude are written unsigned and only negated when the S/W field
+     * arrives, so parsing an $xxRMC up to a read boundary on or after that
+     * letter used to put the aircraft in the opposite hemisphere until the next
+     * fix. The unterminated tail is now kept and parsed with the next read:
+     * every cut position must give the second fix, whole. */
     char fix2[128], tail[256];
     snprintf(fix2, sizeof(fix2), "%s", nmea("GNRMC,134501.00,A,3427.15000,S,05835.36000,W,70.400,52.10,271026,,,A"));
     const char *fix1 = nmea("GNRMC,134500.00,A,3427.18000,S,05835.40000,W,70.000,52.10,271026,,,A");
     const char *next = nmea("GNVTG,52.10,T,,M,70.400,N,130.381,K,A");
     size_t len = strlen(fix2) - 2;
-    int flips = 0, first = -1;
 
     for (size_t cut = 1; cut < len; cut++) {
         feed(fix1);
-        TEST_ASSERT_TRUE(gps()->latitude < 0 && gps()->longitude < 0);
         read_bytes(fix2, cut);
-        bool ok = gps()->latitude < 0 && gps()->longitude < 0;
+        /* The piece alone is not parsed: still the first fix. */
+        TEST_ASSERT_FLOAT_WITHIN(1e-4f, -34.453f, gps()->latitude);
+        TEST_ASSERT_FLOAT_WITHIN(1e-3f, kmh(70.0f), gps()->speed);
         snprintf(tail, sizeof(tail), "%s%s", fix2 + cut, next);
         feed(tail);
-        ok = ok && gps()->latitude < 0 && gps()->longitude < 0;
-        if (!ok) {
-            flips++;
-            if (first < 0)
-                first = (int)cut;
-        }
+        TEST_ASSERT_FLOAT_WITHIN(1e-4f, -34.4525f, gps()->latitude);
+        TEST_ASSERT_FLOAT_WITHIN(1e-4f, -58.589333f, gps()->longitude);
+        TEST_ASSERT_FLOAT_WITHIN(1e-3f, kmh(70.4f), gps()->speed);
+        TEST_ASSERT_FLOAT_WITHIN(1e-3f, 52.1f, gps()->cog);
     }
-    if (flips) {
-        static char msg[200];
-        snprintf(msg, sizeof(msg),
-                 "known issue: %d of %zu cut positions in a $GNRMC flip the hemisphere, first after \"...%.12s\"; reads are not reassembled (RB02.c)",
-                 flips, len - 1, fix2 + first - 12);
-        TEST_IGNORE_MESSAGE(msg);
-    }
-    TEST_ASSERT_EQUAL_INT(0, flips);
+}
+
+void test_small_uart_reads_deliver_both_sentences(void)
+{
+    /* Reads far shorter than a sentence: each one is joined to the kept tail. */
+    char burst[1024];
+    size_t n = build_burst(burst, sizeof(burst));
+    for (size_t at = 0; at < n; at += 20)
+        read_bytes(burst + at, n - at < 20 ? n - at : 20);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, kmh(70.0f), gps()->speed);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, -34.453f, gps()->latitude);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, -58.590f, gps()->longitude);
+    TEST_ASSERT_EQUAL_UINT8(9, gps()->sats_in_view);
+}
+
+void test_whole_sentence_is_parsed_in_its_own_read(void)
+{
+    /* Only the unterminated tail waits: a read that ends with a complete
+     * sentence must not hold it back. */
+    char read[256];
+    const char *fix = burst_rmc();
+    snprintf(read, sizeof(read), "%s$GNGGA,1345", fix);
+    feed(read);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, kmh(70.0f), gps()->speed);
+}
+
+void test_fragment_from_another_source_is_not_joined(void)
+{
+    /* The kept tail is the UART's; a line from another source (USB, BLE: whole
+     * lines already) must not complete it. */
+    const char *fix = burst_rmc();
+    parse_read(fix, 30, RB01_GPS_PROTOCOL_UART);
+    parse_read(fix + 30, strlen(fix) - 30, RB01_GPS_PROTOCOL_USB);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, gps()->speed);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, gps()->latitude);
+}
+
+void test_overlong_tail_is_dropped(void)
+{
+    /* A tail longer than one NMEA sentence is not kept: no overflow, and the
+     * next sentence parses normally. */
+    char junk[200];
+    memset(junk, '9', sizeof(junk) - 1);
+    junk[0] = '$';
+    junk[sizeof(junk) - 1] = 0;
+    feed(junk);
+    TEST_ASSERT_EQUAL_UINT8(0, nmeaCarryLen);
+    char read[256];
+    snprintf(read, sizeof(read), "1234567\r\n%s", burst_rmc());
+    feed(read);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, kmh(70.0f), gps()->speed);
 }
 
 /* ---- Replaying a receiver session --------------------------------------------- */
@@ -712,33 +752,22 @@ void test_uart_replay_of_whole_bursts_delivers_every_fix(void)
     assert_final_state();
 }
 
-void test_known_issue_uart_reads_split_across_sentences_drop_fixes(void)
+void test_uart_reads_split_across_sentences_deliver_every_fix(void)
 {
-    /* Same root cause as test_known_issue_split_rmc_flips_the_hemisphere, seen
-     * over a whole session: with reads that do not end between sentences, every
-     * $GNRMC cut before its track field loses speed and track for that second.
-     * Where reads end on hardware depends on the UART driver's FIFO thresholds
-     * and the tick, so this sweeps every read size from 80 to 256 bytes rather
-     * than modelling it; single sizes that divide the burst length lock the
-     * cut to one spot in every sentence and say little on their own. */
-    int lost = 0, total = 0, sizes = 0, sizes_flipped = 0;
+    /* Over a whole session, with reads that do not end between sentences. Where
+     * reads end on hardware depends on the UART driver's FIFO thresholds and the
+     * tick, so this sweeps every read size from 80 to 256 bytes rather than
+     * modelling it; single sizes that divide the burst length lock the cut to
+     * one spot in every sentence and say little on their own. Without
+     * reassembly a third of the fixes lost speed and track, and 135 of the 177
+     * sizes flipped the hemisphere somewhere. */
     for (size_t size = 80; size <= 256; size++) {
         setUp();
         replay_result_t r = replay_chunks(size);
-        lost += n_truth - r.delivered;
-        total += n_truth;
-        sizes++;
-        sizes_flipped += r.flips > 0;
+        TEST_ASSERT_EQUAL_INT_MESSAGE(n_truth, r.delivered, "fixes lost");
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, r.flips, "hemisphere flipped");
+        assert_final_state();
     }
-    if (lost || sizes_flipped) {
-        static char msg[220];
-        snprintf(msg, sizeof(msg),
-                 "known issue: reads of 80-256 B lose speed/track on %d%% of fixes, hemisphere flips at %d of %d sizes; reads are not reassembled (RB02.c)",
-                 100 * lost / total, sizes_flipped, sizes);
-        TEST_IGNORE_MESSAGE(msg);
-    }
-    TEST_ASSERT_EQUAL_INT(0, lost);
-    TEST_ASSERT_EQUAL_INT(0, sizes_flipped);
 }
 
 /* ---- RB Simulator, profile rb09 -------------------------------------------- */
@@ -925,12 +954,16 @@ int main(void)
     RUN_TEST(test_bluetooth_gps_is_ignored_unless_selected);
 #endif
 
-    RUN_TEST(test_known_issue_split_rmc_flips_the_hemisphere);
+    RUN_TEST(test_split_rmc_keeps_the_hemisphere);
+    RUN_TEST(test_small_uart_reads_deliver_both_sentences);
+    RUN_TEST(test_whole_sentence_is_parsed_in_its_own_read);
+    RUN_TEST(test_fragment_from_another_source_is_not_joined);
+    RUN_TEST(test_overlong_tail_is_dropped);
 
     RUN_TEST(test_session_fixture_is_what_the_tests_assume);
     RUN_TEST(test_usb_line_replay_delivers_every_fix);
     RUN_TEST(test_uart_replay_of_whole_bursts_delivers_every_fix);
-    RUN_TEST(test_known_issue_uart_reads_split_across_sentences_drop_fixes);
+    RUN_TEST(test_uart_reads_split_across_sentences_deliver_every_fix);
 
     rbsim = fixture_lines_load(RB_TEST_DIR "/fixtures/rbsim/rb09.nmea");
     RUN_TEST(test_rbsim_rb09_gps_every_fix_is_delivered);

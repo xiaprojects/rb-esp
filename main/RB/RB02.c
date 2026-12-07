@@ -1127,7 +1127,7 @@ void uart_fetch_data()
     return;
   }
   const int rxBytes = uart_read_bytes(UART_N, data, UART_RX_BUF_SIZE, 10 / portTICK_PERIOD_MS);
-  if (rxBytes > 1)
+  if (rxBytes > 0)
   {
     data[rxBytes] = 0;
     NMEA_ParseBuffer(data, rxBytes, RB01_GPS_PROTOCOL_UART);
@@ -1138,6 +1138,85 @@ void uart_fetch_data()
 #endif
 #endif
 #if defined(RB_ENABLE_GPS) ||  defined(RB_ENABLE_EMS)
+// Dispatches the $xxRMC / $xxGGA sentences in data[0..rxBytes). Every sentence
+// in that range must be whole: NMEA_ParseBuffer() makes sure of it.
+static void NMEA_ParseSentences(const uint8_t *data, const int rxBytes)
+{
+  for (int x = 0; x < rxBytes - 23; x++)
+  {
+    //$GPRMC,,,,,,,,,,,,A*79
+    if (data[x] == '$')
+    {
+      if (strncmp((char *)(data + x + 1), "GPRMC,", 5) == 0 || strncmp((char *)(data + x + 1), "GNRMC,", 5) == 0)
+      {
+        if(singletonConfig()->ui.SettingStatus4UARTIsFault==1){
+          singletonConfig()->ui.SettingStatus4UARTIsFault=0;
+          lv_label_set_text(singletonConfig()->ui.SettingStatus4UART, "DATA RECEIVED");
+        }
+#if defined(RB_ENABLE_GPS)
+        uint16_t parsedLength = nmea_RMC_mini_parser(data + x, rxBytes - x);
+        if (parsedLength > 0 && parsedLength < rxBytes - x)
+        {
+          if (singletonConfig()->settingsEnableNMEAOutput != 0)
+          {
+            ((char *)(data + x + parsedLength))[0] = 0;
+            printf("%s\n", (char *)(data + x));
+          }
+          x+= parsedLength;
+        }
+#ifdef RB_ENABLE_GPS_DIAG
+        if (GPSDiag_NMEADebugRMC != NULL)
+        {
+          lv_label_set_text(GPSDiag_NMEADebugRMC, (char *)(data + x));
+        }
+#endif
+#endif
+        // break; // Fast as possibile we go back and do not parse anymore
+      }
+      else
+      {
+#if defined(RB_ENABLE_GPS)
+        if (strncmp((char *)(data + x + 1), "GPGGA,", 5) == 0 || strncmp((char *)(data + x + 1), "GNGGA,", 5) == 0)
+        {
+          uint16_t parsedLength = nmea_GGA_mini_parser(data + x, rxBytes - x);
+          if (parsedLength > 0 && parsedLength < rxBytes - x)
+          {
+            if(singletonConfig()->settingsEnableNMEAOutput != 0){
+              ((char *)(data + x+parsedLength))[0]=0;
+              printf("%s\n", (char *)(data + x));
+            }
+            x+= parsedLength;
+            // TODO: jump directly to the slice
+            // break;
+          }
+          // break; // Fast as possibile we go back and do not parse anymore
+#ifdef RB_ENABLE_GPS_DIAG
+          if (GPSDiag_NMEADebugGGA != NULL)
+          {
+            lv_label_set_text(GPSDiag_NMEADebugGGA, (char *)(data + x));
+          }
+#endif
+        }
+#endif
+      }
+    }
+  }
+}
+
+#ifdef RB_ENABLE_GPS
+// A UART read (driver or NavCore stream buffer) ends wherever the bytes
+// stopped, often in the middle of a sentence. Parsing that piece flipped the
+// hemisphere (the S/W field never came) or lost speed and track. The
+// unterminated tail of a read is kept here and completed by the next read; a
+// sentence is parsed only once whole. One NMEA sentence is at most 82 bytes
+// with its CRLF; a longer tail is dropped. USB (RB_Usb.c) and BLE
+// (RB05_FlarmParser_FeedStream) already hand over whole lines.
+#define NMEA_SENTENCE_MAX 96
+static uint8_t nmeaCarry[NMEA_SENTENCE_MAX + 1];
+static uint8_t nmeaCarryLen = 0;
+#define NMEA_IS_EOL(c) ((c) == '\n' || (c) == '\r')
+#endif
+
 void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
 {
 #ifdef RB01_GPS_PROTOCOL_BLE
@@ -1170,65 +1249,45 @@ void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
     // snprintf(SettingStatus4UARTBuf,sizeof(SettingStatus4UARTBuf),"%s",data);
     lv_label_set_text(GPSDiag_NMEADebugLine, (char *)data);
 #endif
-    for (int x = 0; x < rxBytes - 23; x++)
+    int start = 0;
+    int end = rxBytes;
+#ifdef RB_ENABLE_GPS
+    if (SourceId == RB01_GPS_PROTOCOL_UART)
     {
-      //$GPRMC,,,,,,,,,,,,A*79
-      if (data[x] == '$')
+      if (nmeaCarryLen > 0)
       {
-        if (strncmp((char *)(data + x + 1), "GPRMC,", 5) == 0 || strncmp((char *)(data + x + 1), "GNRMC,", 5) == 0)
+        // Complete the kept sentence with this read, up to its first line end
+        while (start < rxBytes && !NMEA_IS_EOL(data[start]))
+          start++;
+        if (start < rxBytes)
+          start++;
+        if (nmeaCarryLen + start <= NMEA_SENTENCE_MAX)
         {
-          if(singletonConfig()->ui.SettingStatus4UARTIsFault==1){
-            singletonConfig()->ui.SettingStatus4UARTIsFault=0;
-            lv_label_set_text(singletonConfig()->ui.SettingStatus4UART, "DATA RECEIVED");
-          }
-#if defined(RB_ENABLE_GPS)
-          uint16_t parsedLength = nmea_RMC_mini_parser(data + x, rxBytes - x);
-          if (parsedLength > 0 && parsedLength < rxBytes - x)
+          memcpy(nmeaCarry + nmeaCarryLen, data, start);
+          nmeaCarryLen += start;
+          nmeaCarry[nmeaCarryLen] = 0;
+          if (NMEA_IS_EOL(nmeaCarry[nmeaCarryLen - 1]))
           {
-            if (singletonConfig()->settingsEnableNMEAOutput != 0)
-            {
-              ((char *)(data + x + parsedLength))[0] = 0;
-              printf("%s\n", (char *)(data + x));
-            }
-            x+= parsedLength;
+            NMEA_ParseSentences(nmeaCarry, nmeaCarryLen);
+            nmeaCarryLen = 0;
           }
-#ifdef RB_ENABLE_GPS_DIAG
-          if (GPSDiag_NMEADebugRMC != NULL)
-          {
-            lv_label_set_text(GPSDiag_NMEADebugRMC, (char *)(data + x));
-          }
-#endif
-#endif
-          // break; // Fast as possibile we go back and do not parse anymore
         }
         else
         {
-#if defined(RB_ENABLE_GPS)
-          if (strncmp((char *)(data + x + 1), "GPGGA,", 5) == 0 || strncmp((char *)(data + x + 1), "GNGGA,", 5) == 0)
-          {
-            uint16_t parsedLength = nmea_GGA_mini_parser(data + x, rxBytes - x);
-            if (parsedLength > 0 && parsedLength < rxBytes - x)
-            {
-              if(singletonConfig()->settingsEnableNMEAOutput != 0){
-                ((char *)(data + x+parsedLength))[0]=0;
-                printf("%s\n", (char *)(data + x));
-              }
-              x+= parsedLength;
-              // TODO: jump directly to the slice
-              // break;
-            }
-            // break; // Fast as possibile we go back and do not parse anymore
-#ifdef RB_ENABLE_GPS_DIAG
-            if (GPSDiag_NMEADebugGGA != NULL)
-            {
-              lv_label_set_text(GPSDiag_NMEADebugGGA, (char *)(data + x));
-            }
-#endif
-          }
-#endif
+          nmeaCarryLen = 0;
         }
       }
+      // Parse up to the last line end, keep what follows it for the next read
+      while (end > start && !NMEA_IS_EOL(data[end - 1]))
+        end--;
+      if (end < rxBytes && data[end] == '$' && rxBytes - end <= NMEA_SENTENCE_MAX)
+      {
+        nmeaCarryLen = rxBytes - end;
+        memcpy(nmeaCarry, data + end, nmeaCarryLen);
+      }
     }
+#endif
+    NMEA_ParseSentences(data + start, end - start);
   }
 
 #ifdef RB_ENABLE_GPS_DIAG

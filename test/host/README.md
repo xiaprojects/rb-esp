@@ -142,19 +142,19 @@ independent parser rather than hard-coded. It is replayed as:
 * UART reads of every size from 80 to 256 bytes. That is what
   `uart_fetch_data()` really gets: whatever arrived since the last 100 ms
   tick, with nothing aligning reads to sentences, on both the UART driver and
-  the NavCore stream-buffer paths.
+  the NavCore stream-buffer paths. `NMEA_ParseBuffer()` keeps the
+  unterminated tail of a UART read (`nmeaCarry`, one sentence) and parses it
+  with the next read; the tests reset it in `setUp()`.
 
 `host_stub_set_time_autoadvance_us()` lets the fake clock move while the
 parser runs, so two sentences in one read are parsed microseconds apart, as
 on the device.
 
-Defects pinned there:
+Defect pinned there:
 
 | `test_known_issue_*` | Defect | Fix |
 |---|---|---|
 | `back_to_back_fixes_saturate_compensation` | `GPSDT` is receive time, so two fixes in one read put ±1.5 g / ±2 g into the attitude filter | take DT from the RMC time field |
-| `split_rmc_flips_the_hemisphere` | a read boundary on the `S`/`W` field leaves the position in the other hemisphere until the next fix | reassemble lines before parsing, as `RB05_FlarmParser_FeedStream()` does |
-| `uart_reads_split_across_sentences_drop_fixes` | same cause: about a third of fixes lose speed and track across 80–256 B reads | same |
 
 Each was checked against a prototype fix applied to a copy of the slice: it
 becomes a passing assertion and the rest of the suite still passes.
@@ -211,7 +211,7 @@ rb-esp), and takes 70 s because the simulator paces its output in real time.
 Every recording has new timestamps, which no test depends on. The header of
 each fixture names the simulator revision that wrote it.
 
-Defects pinned there:
+Defect pinned there:
 
 | `test_known_issue_*` | Defect | Fix |
 |---|---|---|
