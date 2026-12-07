@@ -2,6 +2,7 @@
  * Unit tests for the pure helpers in main/RB/RB02_GUIHelpers.c:
  * NMEA coordinate conversion, NMEA checksum, QNH suggestion, model string.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -219,6 +220,32 @@ void test_vario_needle_pegs_instead_of_wrapping(void)
     TEST_ASSERT_EQUAL_INT16(-RB02_VARIO_NEEDLE_PEG, RB02_VariometerNeedleAngle(INT32_MIN));
 }
 
+/* ---- Turn coordinator ---- */
+void test_turn_standard_rate_on_the_2_min_mark(void)
+{
+    /* $RBATT field 18 is positive turning left: left wing down, counterclockwise */
+    TEST_ASSERT_EQUAL_INT16(-RB02_TURN_STANDARD_RATE_ANGLE, RB02_TurnCoordinatorAngle(3.0f));
+    TEST_ASSERT_EQUAL_INT16(RB02_TURN_STANDARD_RATE_ANGLE, RB02_TurnCoordinatorAngle(-3.0f));
+    TEST_ASSERT_EQUAL_INT16(0, RB02_TurnCoordinatorAngle(0.0f));
+    /* half standard rate, linear */
+    TEST_ASSERT_EQUAL_INT16(-94, RB02_TurnCoordinatorAngle(1.5f));
+    TEST_ASSERT_EQUAL_INT16(94, RB02_TurnCoordinatorAngle(-1.5f));
+}
+
+void test_turn_pegs_at_twice_standard_rate(void)
+{
+    TEST_ASSERT_EQUAL_INT16(-2 * RB02_TURN_STANDARD_RATE_ANGLE, RB02_TurnCoordinatorAngle(6.0f));
+    TEST_ASSERT_EQUAL_INT16(-2 * RB02_TURN_STANDARD_RATE_ANGLE, RB02_TurnCoordinatorAngle(2048.0f));
+    TEST_ASSERT_EQUAL_INT16(2 * RB02_TURN_STANDARD_RATE_ANGLE, RB02_TurnCoordinatorAngle(-2048.0f));
+    TEST_ASSERT_EQUAL_INT16(-2 * RB02_TURN_STANDARD_RATE_ANGLE, RB02_TurnCoordinatorAngle(INFINITY));
+    TEST_ASSERT_EQUAL_INT16(2 * RB02_TURN_STANDARD_RATE_ANGLE, RB02_TurnCoordinatorAngle(-INFINITY));
+}
+
+void test_turn_unknown_rate_is_wings_level(void)
+{
+    TEST_ASSERT_EQUAL_INT16(0, RB02_TurnCoordinatorAngle(NAN));
+}
+
 /* ---- Barometer plausibility ---- */
 void test_baro_plausible_above_12000_ft(void)
 {
@@ -269,6 +296,9 @@ int main(void)
     RUN_TEST(test_vario_feet_min_converts_hundredths_of_ft_per_s);
     RUN_TEST(test_vario_needle_matches_face_inside_range);
     RUN_TEST(test_vario_needle_pegs_instead_of_wrapping);
+    RUN_TEST(test_turn_standard_rate_on_the_2_min_mark);
+    RUN_TEST(test_turn_pegs_at_twice_standard_rate);
+    RUN_TEST(test_turn_unknown_rate_is_wings_level);
     RUN_TEST(test_baro_plausible_above_12000_ft);
     RUN_TEST(test_baro_implausible_outside_sensor_range);
     RUN_TEST(test_baro_keeps_minus_1000_ft_floor);

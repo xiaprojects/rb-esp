@@ -63,7 +63,9 @@ static RB09_SlaveData *const slave = &status.slaveData;
 #define T0_US 10000000LL /* esp_timer_get_time() at the start of each test */
 
 /* The literals in the RB09_Slave.c comment, checksums computed independently */
-#define RBATT_EXAMPLE "$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04*4F"
+#define RBATT_EXAMPLE "$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04,-3.00*53"
+/* As a master before 1.7.4, RB-Sim among them, sends it: no turn rate */
+#define RBATT_EXAMPLE_17 "$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04*4F"
 #define RBAIR_EXAMPLE "$RBAIR,29.921,29.92,15.0,500,120,20,270*7C"
 
 /* The $RBAIR fields RB09_Slave_FormatAir() fills */
@@ -107,11 +109,12 @@ static const char *rbatt_with_mag_x(const char *token)
 /* Field n of the last $RBATT / $RBAIR used, in sentence order */
 static float rbatt_field(int n)
 {
-    const float got[17] = {slave->roll, slave->pitch, slave->yaw,
+    const float got[18] = {slave->roll, slave->pitch, slave->yaw,
                            slave->accel.x, slave->accel.y, slave->accel.z,
                            slave->gyro.x, slave->gyro.y, slave->gyro.z,
                            slave->gpsAcceleration.x, slave->gpsAcceleration.y, slave->gpsAcceleration.z,
-                           slave->mag.x, slave->mag.y, slave->mag.z, slave->compass, slave->beta};
+                           slave->mag.x, slave->mag.y, slave->mag.z, slave->compass, slave->beta,
+                           slave->turnRate};
     return got[n];
 }
 
@@ -127,7 +130,7 @@ static void preset_fields(float v)
 {
     slave->roll = slave->pitch = slave->yaw = v;
     slave->accel = slave->gyro = slave->gpsAcceleration = slave->mag = (IMUdata){v, v, v};
-    slave->compass = slave->beta = v;
+    slave->compass = slave->beta = slave->turnRate = v;
     slave->pressureInHg = slave->qnhInHg = slave->outsideTemperature = slave->variometerFeetMin = v;
     slave->indicatedAirSpeedKmh = slave->windKmh = slave->windDirection = v;
 }
@@ -184,26 +187,72 @@ void test_rbatt_example_sentence(void)
     TEST_ASSERT_EQUAL_FLOAT(-1.2f, slave->gyro.y);
     TEST_ASSERT_EQUAL_FLOAT(4.8f, slave->gyro.z);
     TEST_ASSERT_EQUAL_FLOAT(0.04f, slave->beta);
+    TEST_ASSERT_EQUAL_FLOAT(-3.0f, slave->turnRate);
+    TEST_ASSERT_EQUAL_UINT8(1, slave->turnRatePresent);
     TEST_ASSERT_EQUAL_INT64(T0_US, slave->attitudeTick);
     TEST_ASSERT_EQUAL_UINT16(0, slave->rejected);
+}
+
+/* An older master stops at the filter beta: everything else is used, and the
+ * turn rate is marked absent so RB09_Slave_Loop() works it out from the yaw */
+void test_rbatt_without_turn_rate_from_an_older_master(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse(RBATT_EXAMPLE));
+    TEST_ASSERT_EQUAL_UINT8(1, slave->turnRatePresent);
+
+    TEST_ASSERT_EQUAL_UINT8(1, parse(RBATT_EXAMPLE_17));
+    TEST_ASSERT_EQUAL_FLOAT(-12.5f, slave->roll);
+    TEST_ASSERT_EQUAL_FLOAT(0.04f, slave->beta);
+    TEST_ASSERT_EQUAL_FLOAT(0, slave->turnRate);
+    TEST_ASSERT_EQUAL_UINT8(0, slave->turnRatePresent);
+    TEST_ASSERT_EQUAL_UINT16(0, slave->rejected);
+}
+
+/* What roastbeef (RB-01) sends, from its makeRBATTString() goldens: fields 10
+ * to 17 left empty, the turn rate negated from its AHRSTurnRate so a left turn
+ * is positive as here, and field 18 empty while its turn rate is unknown */
+void test_rbatt_as_roastbeef_writes_it(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBATT,-12.34,5.67,-271.50,1.234,0.026,0.000,0.00,0.00,0.00,,,,,,,,,3.04*57"));
+    TEST_ASSERT_EQUAL_FLOAT(-271.5f, slave->yaw);
+    TEST_ASSERT_EQUAL_FLOAT(0.026f, slave->accel.y);
+    TEST_ASSERT_EQUAL_FLOAT(3.04f, slave->turnRate);
+    TEST_ASSERT_EQUAL_UINT8(1, slave->turnRatePresent);
+
+    TEST_ASSERT_EQUAL_UINT8(1, parse(sealed("$RBATT,-12.34,5.67,-271.50,1.234,0.026,0.000,0.00,0.00,0.00,,,,,,,,,")));
+    TEST_ASSERT_EQUAL_FLOAT(-271.5f, slave->yaw);
+    TEST_ASSERT_EQUAL_UINT8(0, slave->turnRatePresent);
+    TEST_ASSERT_EQUAL_UINT16(0, slave->rejected);
+}
+
+/* Out of range is absent too, not a 0 deg/s turn */
+void test_rbatt_turn_rate_out_of_range_is_absent(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse(sealed("$RBATT,1,2,3,0,0,1,0,0,0,0,0,0,0,0,0,0,0.04,2048.01")));
+    TEST_ASSERT_EQUAL_FLOAT(0, slave->turnRate);
+    TEST_ASSERT_EQUAL_UINT8(0, slave->turnRatePresent);
+
+    TEST_ASSERT_EQUAL_UINT8(1, parse(sealed("$RBATT,1,2,3,0,0,1,0,0,0,0,0,0,0,0,0,0,0.04,")));
+    TEST_ASSERT_EQUAL_UINT8(0, slave->turnRatePresent);
 }
 
 /* Built with the format string and checksum call of the sender in
  * rb_increase_lvgl_tick(), so a change on either side shows up here. */
 void test_rbatt_as_the_rb02_sender_writes_it(void)
 {
-    const float v[17] = {-33.33f, 12.5f, -179.99f, 1.02f, -0.5f, 0.25f, -3.5f, 2.25f, 15.75f,
-                         0.12f, -0.34f, 0, 0, 0, 0, 0, 0.98f};
+    const float v[18] = {-33.33f, 12.5f, -179.99f, 1.02f, -0.5f, 0.25f, -3.5f, 2.25f, 15.75f,
+                         0.12f, -0.34f, 0, 0, 0, 0, 0, 0.98f, -3.12f};
     char buf[180];
-    snprintf(buf, sizeof(buf), "$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
+    snprintf(buf, sizeof(buf), "$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
              v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8],
-             v[9], v[10], 0.0, 0.0, 0.0, 0.0, 0.0, v[16]);
+             v[9], v[10], 0.0, 0.0, 0.0, 0.0, 0.0, v[16], v[17]);
     char line[200];
     snprintf(line, sizeof(line), "%s*%02X\n", buf, nmeaChecksum(buf));
 
     TEST_ASSERT_EQUAL_UINT8(1, parse(line));
-    for (int i = 0; i < 17; i++)
+    for (int i = 0; i < 18; i++)
         TEST_ASSERT_FLOAT_WITHIN(0.005f, v[i], rbatt_field(i));
+    TEST_ASSERT_EQUAL_UINT8(1, slave->turnRatePresent);
 }
 
 /* RB_Usb.c buffers 255 characters per line: the widest sentence the field
@@ -211,12 +260,13 @@ void test_rbatt_as_the_rb02_sender_writes_it(void)
 void test_rbatt_widest_sentence_fits_the_usb_line(void)
 {
     const char *line = sealed("$RBATT,-360.00,-360.00,-360.00,-16.00,-16.00,-16.00,-2048.00,-2048.00,-2048.00,"
-                              "-16.00,-16.00,-16.00,-9999999.00,-9999999.00,-9999999.00,-360.00,1.00");
+                              "-16.00,-16.00,-16.00,-9999999.00,-9999999.00,-9999999.00,-360.00,1.00,-2048.00");
     TEST_ASSERT_LESS_THAN(255, strlen(line));
     TEST_ASSERT_EQUAL_UINT8(1, parse(line));
     TEST_ASSERT_EQUAL_FLOAT(-2048.0f, slave->gyro.z);
     TEST_ASSERT_EQUAL_FLOAT(-9999999.0f, slave->mag.z);
     TEST_ASSERT_EQUAL_FLOAT(1.0f, slave->beta);
+    TEST_ASSERT_EQUAL_FLOAT(-2048.0f, slave->turnRate);
 }
 
 /* A field left empty reads 0, not what the last sentence said */
@@ -225,7 +275,7 @@ void test_rbatt_empty_fields_read_zero(void)
     preset_fields(7);
     TEST_ASSERT_EQUAL_UINT8(1, parse(sealed("$RBATT,1,2,3,0,0,1,0,0,0,,,,,,,,")));
     TEST_ASSERT_EQUAL_FLOAT(3.0f, slave->yaw);
-    for (int n = 9; n < 17; n++)
+    for (int n = 9; n < 18; n++)
         TEST_ASSERT_EQUAL_FLOAT(0, rbatt_field(n));
 
     preset_fields(7);
@@ -248,7 +298,7 @@ void test_rbatt_short_sentence_reads_zero_past_its_end(void)
     preset_fields(7);
     TEST_ASSERT_EQUAL_UINT8(1, parse(sealed("$RBATT,1")));
     TEST_ASSERT_EQUAL_FLOAT(1.0f, slave->roll);
-    for (int n = 1; n < 17; n++)
+    for (int n = 1; n < 18; n++)
         TEST_ASSERT_EQUAL_FLOAT(0, rbatt_field(n));
     TEST_ASSERT_EQUAL_INT64(T0_US, slave->attitudeTick);
 }
@@ -295,9 +345,10 @@ typedef struct
  * conversions in range */
 #define ANY     {"-9999999", "9999999", "-10000000", "10000000"}
 
-static const field_range rbatt_ranges[17] = {
+static const field_range rbatt_ranges[18] = {
     DEGREES, DEGREES, DEGREES, G, G, G, DPS, DPS, DPS, G, G, G, ANY, ANY, ANY, DEGREES,
     {"0", "1", "-0.01", "1.01"}, /* filter beta */
+    DPS,                         /* turn rate */
 };
 
 static const field_range rbair_ranges[7] = {
@@ -343,7 +394,7 @@ static void assert_field_ranges(const char *name, int fields, const field_range 
 
 void test_rbatt_field_ranges(void)
 {
-    assert_field_ranges("RBATT", 17, rbatt_ranges, rbatt_field, NULL);
+    assert_field_ranges("RBATT", 18, rbatt_ranges, rbatt_field, NULL);
 }
 
 void test_rbair_field_ranges(void)
@@ -446,7 +497,7 @@ void test_rbair_as_the_rb02_sender_writes_it(void)
 void test_checksum_mismatch_is_rejected(void)
 {
     /* RBATT_EXAMPLE with the roll changed and the checksum left alone */
-    TEST_ASSERT_EQUAL_UINT8(0, parse("$RBATT,-13.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04*4F"));
+    TEST_ASSERT_EQUAL_UINT8(0, parse("$RBATT,-13.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04,-3.00*53"));
     TEST_ASSERT_EQUAL_FLOAT(0, slave->roll);
     TEST_ASSERT_EQUAL_INT64(0, slave->attitudeTick);
     TEST_ASSERT_EQUAL_UINT16(1, slave->rejected);
@@ -573,7 +624,7 @@ void test_blank_padded_fields(void)
     TEST_ASSERT_EQUAL_FLOAT(87.1f, slave->yaw);
     TEST_ASSERT_EQUAL_FLOAT(0.98f, slave->accel.x);
     TEST_ASSERT_EQUAL_FLOAT(4.8f, slave->gyro.z);
-    for (int n = 9; n < 17; n++)
+    for (int n = 9; n < 18; n++)
         TEST_ASSERT_EQUAL_FLOAT(0, rbatt_field(n));
 
     char body[128];
@@ -590,10 +641,10 @@ void test_blank_padded_fields(void)
 /* Whole numbers with decimals, 12.00, and without, 12, in every field */
 void test_whole_numbers_with_and_without_decimals(void)
 {
-    static const float att[17] = {12, -12, 12, 1, -1, 12, 12, -12, 12, 1, -1, 0, 12, -12, 12, 12, 1};
+    static const float att[18] = {12, -12, 12, 1, -1, 12, 12, -12, 12, 1, -1, 0, 12, -12, 12, 12, 1, -12};
     static const char *rbatt[] = {"$RBATT,12.00,-12.00,12.00,1.00,-1.00,12.00,12.00,-12.00,12.00,"
-                                  "1.00,-1.00,0.00,12.00,-12.00,12.00,12.00,1.00",
-                                  "$RBATT,12,-12,12,1,-1,12,12,-12,12,1,-1,0,12,-12,12,12,1"};
+                                  "1.00,-1.00,0.00,12.00,-12.00,12.00,12.00,1.00,-12.00",
+                                  "$RBATT,12,-12,12,1,-1,12,12,-12,12,1,-1,0,12,-12,12,12,1,-12"};
     static const float air[7] = {29, 30, 12, 500, 120, 20, 270};
     static const char *rbair[] = {"$RBAIR,29.00,30.00,12.00,500.00,120.00,20.00,270.00",
                                   "$RBAIR,29,30,12,500,120,20,270"};
@@ -601,7 +652,7 @@ void test_whole_numbers_with_and_without_decimals(void)
     {
         preset_fields(7);
         TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, parse(sealed(rbatt[i])), rbatt[i]);
-        for (int n = 0; n < 17; n++)
+        for (int n = 0; n < 18; n++)
             TEST_ASSERT_EQUAL_FLOAT_MESSAGE(att[n], rbatt_field(n), rbatt[i]);
         TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, parse(sealed(rbair[i])), rbair[i]);
         for (int n = 0; n < 7; n++)
@@ -695,6 +746,45 @@ void test_loop_turn_rate_follows_a_standard_rate_turn(void)
     TEST_ASSERT_FLOAT_WITHIN(0.1f, 3.0f, AttitudeYawDegreePerSecond);
     /* crossing 180 -> -180 is not a 360 deg/s spike */
     TEST_ASSERT_LESS_THAN_FLOAT(3.3f, peak);
+}
+
+/* A 1.7.4 master sends its own turn rate: shown as is, from the first
+ * sentence, with no smoothing lag and whatever the yaw does */
+void test_loop_uses_the_master_turn_rate(void)
+{
+    fresh_attitude();
+    slave->turnRate = -3.0f;
+    slave->turnRatePresent = 1;
+    RB09_Slave_Loop(&status);
+    TEST_ASSERT_EQUAL_FLOAT(-3.0f, AttitudeYawDegreePerSecond);
+
+    host_stub_advance_ms(50);
+    slave->yaw += 90; /* would be 1800 deg/s if differentiated */
+    slave->turnRate = 2.5f;
+    slave->attitudeTick = esp_timer_get_time();
+    RB09_Slave_Loop(&status);
+    TEST_ASSERT_EQUAL_FLOAT(2.5f, AttitudeYawDegreePerSecond);
+}
+
+/* The master is swapped for an older one mid flight: the turn rate goes on
+ * from the yaw, starting from the last value the master sent */
+void test_loop_turn_rate_falls_back_to_the_yaw(void)
+{
+    fresh_attitude();
+    slave->turnRate = 3.0f;
+    slave->turnRatePresent = 1;
+    RB09_Slave_Loop(&status);
+    TEST_ASSERT_EQUAL_FLOAT(3.0f, AttitudeYawDegreePerSecond);
+
+    slave->turnRatePresent = 0;
+    for (int step = 0; step < 100; step++) /* 5 s at 3 deg/s, as before */
+    {
+        host_stub_advance_ms(50);
+        slave->yaw += 0.15f;
+        slave->attitudeTick = esp_timer_get_time();
+        RB09_Slave_Loop(&status);
+        TEST_ASSERT_FLOAT_WITHIN(0.05f, 3.0f, AttitudeYawDegreePerSecond);
+    }
 }
 
 /* After the link drops the yaw jumps: that is not a turn */
@@ -953,6 +1043,7 @@ void test_master_stream_drives_the_instruments(void)
     TEST_ASSERT_EQUAL_UINT8(1, Operative_Attitude);
     TEST_ASSERT_EQUAL_UINT8(1, Operative_BMP280);
     TEST_ASSERT_EQUAL_FLOAT(-12.5f, AttitudeRoll);
+    TEST_ASSERT_EQUAL_FLOAT(-3.0f, AttitudeYawDegreePerSecond);
     TEST_ASSERT_INT32_WITHIN(5, 101324, bmp280Pressure);
     TEST_ASSERT_INT32_WITHIN(30, -102, Altimeter); /* 0.001 inHg above QNH: about -1 ft */
     TEST_ASSERT_EQUAL_INT32(833, Variometer);
@@ -1133,6 +1224,9 @@ int main(void)
     rb09 = fixture_lines_load(RB_TEST_DIR "/fixtures/rbsim/rb09.nmea");
     UNITY_BEGIN();
     RUN_TEST(test_rbatt_example_sentence);
+    RUN_TEST(test_rbatt_without_turn_rate_from_an_older_master);
+    RUN_TEST(test_rbatt_turn_rate_out_of_range_is_absent);
+    RUN_TEST(test_rbatt_as_roastbeef_writes_it);
     RUN_TEST(test_rbatt_as_the_rb02_sender_writes_it);
     RUN_TEST(test_rbatt_widest_sentence_fits_the_usb_line);
     RUN_TEST(test_rbatt_empty_fields_read_zero);
@@ -1166,6 +1260,8 @@ int main(void)
     RUN_TEST(test_loop_attitude_goes_inop_after_the_timeout);
     RUN_TEST(test_loop_turn_rate_follows_a_standard_rate_turn);
     RUN_TEST(test_loop_turn_rate_restarts_after_a_gap);
+    RUN_TEST(test_loop_uses_the_master_turn_rate);
+    RUN_TEST(test_loop_turn_rate_falls_back_to_the_yaw);
     RUN_TEST(test_loop_standard_day);
     RUN_TEST(test_loop_altitude_in_get_bmp280_units);
     RUN_TEST(test_loop_variometer_units);

@@ -64,7 +64,7 @@ int RB09_Slave_FormatAir(char *buf, size_t size, int32_t pressurePa, float qnhHp
 RB-09 reads no sensor of its own. RB-Sim on a PC, or an RB-01 USB with the NMEA
 output enabled, streams these over the USB serial port:
 
-$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04*hh
+$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04,-3.00*hh
 
 Where, as rb_increase_lvgl_tick() in RB02.c sends it:
 - -12.50, 3.25, 87.10 = Roll, Pitch, Yaw in degrees (AttitudeRoll, AttitudePitch, AttitudeYaw)
@@ -74,6 +74,9 @@ Where, as rb_increase_lvgl_tick() in RB02.c sends it:
 - 0.00, 0.00, 0.00    = Magnetometer X Y Z, 0 until the master has one
 - 0.00                = Compass in degrees
 - 0.04                = Attitude filter beta (AttitudeBalanceAlphaAerobatics)
+- -3.00               = Turn rate in degrees/second (AttitudeYawDegreePerSecond),
+                        since 1.7.4. A master that does not send it (RB-Sim, an
+                        older RB-01): the slave works it out from the yaw
 - *hh = Checksum
 
 $RBAIR,29.921,29.92,15.0,500,120,20,270*hh
@@ -97,7 +100,8 @@ be padded with blanks, as a fixed width printf writes it. A sentence is used
 when at least one of its fields is valid, and dropped when none is.
 */
 
-#define RB09_RBATT_FIELDS 17
+#define RB09_RBATT_FIELDS 18
+#define RB09_RBATT_TURN_RATE 17
 #define RB09_RBAIR_FIELDS 7
 #define RB09_PRESENT(mask, field) (((mask) >> (field)) & 1)
 
@@ -117,6 +121,7 @@ static const RB09_Range RB09_RBATT_RANGE[RB09_RBATT_FIELDS] = {
     {-9999999, 9999999}, {-9999999, 9999999}, {-9999999, 9999999},
     {-360, 360},                                 // Compass: degrees
     {0, 1},                                      // Attitude filter beta
+    {-2048, 2048},                               // Turn rate: degrees/second, as the gyro
 };
 
 static const RB09_Range RB09_RBAIR_RANGE[RB09_RBAIR_FIELDS] = {
@@ -276,7 +281,8 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
         /* Parse $RBATT sentence */
         if (strncmp(p + 1, "RBATT,", 6) == 0)
         {
-            if (parse_sentence(p, RB09_RBATT_RANGE, RB09_RBATT_FIELDS, values) != 0)
+            uint32_t valid = parse_sentence(p, RB09_RBATT_RANGE, RB09_RBATT_FIELDS, values);
+            if (valid != 0)
             {
                 slave->roll = values[0];
                 slave->pitch = values[1];
@@ -295,6 +301,8 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
                 slave->mag.z = values[14];
                 slave->compass = values[15];
                 slave->beta = values[16];
+                slave->turnRate = values[RB09_RBATT_TURN_RATE];
+                slave->turnRatePresent = RB09_PRESENT(valid, RB09_RBATT_TURN_RATE);
                 slave->attitudeTick = esp_timer_get_time();
                 parsed++;
             }
@@ -359,9 +367,14 @@ void RB09_Slave_Loop(RB02_Status *status)
         Gyro = slave->gyro;
         // The master's G-meter logic, on the master's acceleration
         getGFactor();
-        // As getAttitude() in QMI8658.c and at the same loop rate, so the turn
+        // The master's own turn rate when it sends one. Otherwise as
+        // getAttitude() in QMI8658.c and at the same loop rate, so the turn
         // rate is smoothed over the same time as on the master
-        if (slave->lastYawTick != 0 && now > slave->lastYawTick)
+        if (slave->turnRatePresent)
+        {
+            AttitudeYawDegreePerSecond = slave->turnRate;
+        }
+        else if (slave->lastYawTick != 0 && now > slave->lastYawTick)
         {
             float elapsed = (now - slave->lastYawTick) / 1000000.0;
             float yaw_rate_dps = unwrapAngle(slave->lastYaw, AttitudeYaw) / elapsed;

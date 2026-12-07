@@ -130,6 +130,8 @@ typedef struct
     IMUdata mag;
     float compass;
     float beta;
+    float turnRate;              /* degrees/second, the master's AttitudeYawDegreePerSecond */
+    uint8_t turnRatePresent;     /* the last $RBATT carried a valid turn rate */
     int64_t attitudeTick;        /* esp_timer_get_time() of the last valid $RBATT, 0 = never */
     float pressureInHg;
     float qnhInHg;

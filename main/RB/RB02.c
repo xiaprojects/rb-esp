@@ -1826,18 +1826,14 @@ void update_TurnSlip_lvgl_tick(lv_timer_t *t)
     }
   }
 
-  if (ydpg < -10)
-    ydpg = -10;
-  else if (ydpg > 10)
-    ydpg = 10;
-
   lv_label_set_text(Screen_TurnSlip_Obj_Label, buf);
 
   float range_X = 120;
   float range_Y = 16;
   lv_obj_set_pos(Screen_TurnSlip_Obj_Ball, -range_X * fay, 88 - abs((int)(range_Y * fay)));
   // 1.1.3 Bugfix: Bias was not applied to Turn & Slip
-  lv_img_set_angle(Screen_TurnSlip_Obj_Turn, -10.0 * (ydpg) * 8.0);
+  // 1.7.4 Standard rate on the 2 MIN. mark, as on a real turn coordinator
+  lv_img_set_angle(Screen_TurnSlip_Obj_Turn, RB02_TurnCoordinatorAngle(ydpg));
 }
 
 void update_TurnSlip2_lvgl_tick(lv_timer_t *t)
@@ -2910,7 +2906,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 
   if(singletonConfig()->settingsEnableNMEAOutput != 0){
     char buf[180];
-        snprintf(buf, sizeof(buf),"$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
+        snprintf(buf, sizeof(buf),"$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
                AttitudeRoll,
                AttitudePitch,
                AttitudeYaw,
@@ -2927,7 +2923,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
                0.0,
                0.0,
                0.0,
-               AttitudeBalanceAlphaAerobatics);
+               AttitudeBalanceAlphaAerobatics,
+               // 1.7.4 Turn rate for the RB-09 Turn & Slip, appended so older slaves ignore it
+               AttitudeYawDegreePerSecond);
         printf("%s*%02X\n", buf,nmeaChecksum(buf));
         // 1.7.2 Air data for an RB-09 remote display, only while the barometer is
         // operative so the slave's INOP follows this one
@@ -5027,7 +5025,9 @@ static void Onboard_create_TurnSlip(lv_obj_t *parent)
   lv_obj_set_size(Screen_TurnSlip_Obj_Turn, fi_tc_airplane.header.w, fi_tc_airplane.header.h);
   lv_style_set_img_recolor(&style, lv_color_white());
 
-  lv_obj_align(Screen_TurnSlip_Obj_Turn, LV_ALIGN_CENTER, 0, 0);
+  // 1.7.4 Pivot on the dial's centre, 18 px below the screen's: the wings at
+  // rest sit on the level marks of turn_coordinator.c, not above them
+  lv_obj_align(Screen_TurnSlip_Obj_Turn, LV_ALIGN_CENTER, 0, 18);
   Screen_TurnSlip_Obj_Ball = _screenBall;
   // 1.1.1 Branding RB-02 on every screen
   if (true)

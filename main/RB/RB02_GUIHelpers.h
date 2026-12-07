@@ -51,3 +51,14 @@ int16_t RB02_VariometerNeedleAngle(int32_t variometer);
 #define RB02_BARO_MIN_PA 30000
 #define RB02_BARO_MAX_PA 110000
 uint8_t RB02_BarometerPlausible(int32_t pressurePa, int32_t altimeterHundredthsFeet);
+// Turn coordinator: the airplane symbol of a real instrument puts its wing on
+// the "2 MIN." mark at standard rate, 3 deg/s (360 deg in 2 minutes). On
+// turn_coordinator.c that mark is 18.8 deg from level, measured about the
+// dial's centre (240, 258): the same as RB-01's TurnSlip.png.
+// The turn rate is $RBATT field 18, AttitudeYawDegreePerSecond: deg/s,
+// positive turning left. The angle is LVGL 0.1-degree units, clockwise, so a
+// left turn is negative: left wing down. It pegs at twice standard rate.
+#define RB02_TURN_STANDARD_RATE_DPS 3
+#define RB02_TURN_STANDARD_RATE_ANGLE 188
+#define RB02_TURN_PEG_DPS (2 * RB02_TURN_STANDARD_RATE_DPS)
+int16_t RB02_TurnCoordinatorAngle(float turnRateDps);

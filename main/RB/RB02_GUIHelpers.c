@@ -191,6 +191,17 @@ int16_t RB02_VariometerNeedleAngle(int32_t variometer)
     return (int16_t)angle;
 }
 
+int16_t RB02_TurnCoordinatorAngle(float turnRateDps)
+{
+    // Also catches NaN: an unknown rate leaves the wings level
+    if (!(turnRateDps > -RB02_TURN_PEG_DPS))
+        turnRateDps = (turnRateDps < 0) ? -RB02_TURN_PEG_DPS : 0;
+    if (turnRateDps > RB02_TURN_PEG_DPS)
+        turnRateDps = RB02_TURN_PEG_DPS;
+    float angle = -turnRateDps * RB02_TURN_STANDARD_RATE_ANGLE / RB02_TURN_STANDARD_RATE_DPS;
+    return (int16_t)(angle < 0 ? angle - 0.5f : angle + 0.5f);
+}
+
 uint8_t RB02_BarometerPlausible(int32_t pressurePa, int32_t altimeterHundredthsFeet)
 {
     if (pressurePa < RB02_BARO_MIN_PA || pressurePa > RB02_BARO_MAX_PA)

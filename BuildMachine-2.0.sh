@@ -28,7 +28,7 @@ if [ -n "$LIST_ONLY" ]; then
   # stdout carries only the variant names; all logging goes to stderr
   exec 3>&1 1>&2
 elif ! command -v idf.py >/dev/null 2>&1; then
-  if [ -x "${IDF_PYTHON_ENV_PATH:-}/bin/python" ] && [ -f "${IDF_PATH:-}/tools/idf.py" ]; then
+  if [ -n "${IDF_PYTHON_ENV_PATH:-}" ] && [ -x "$IDF_PYTHON_ENV_PATH/bin/python" ] && [ -f "${IDF_PATH:-}/tools/idf.py" ]; then
     # EIM's activate_idf_*.sh defines idf.py as a shell function, which
     # scripts do not inherit
     idf.py() { "$IDF_PYTHON_ENV_PATH/bin/python" "$IDF_PATH/tools/idf.py" "$@"; }

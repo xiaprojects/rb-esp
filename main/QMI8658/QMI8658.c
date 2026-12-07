@@ -60,7 +60,7 @@
  * 
  * 
  * Console output for USB connection to RB-01 and RB-03:
- * $RBATT,roll,pitch,yaw,accelx,accely,accelz,gyrox,gyroy,gyroz,gpsx,gpsy,gpsz,magx,magy,magz,compass,beta*checksum
+ * $RBATT,roll,pitch,yaw,accelx,accely,accelz,gyrox,gyroy,gyroz,gpsx,gpsy,gpsz,magx,magy,magz,compass,beta,turnrate*checksum
  *
  */
 #include "QMI8658.h"
