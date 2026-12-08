@@ -29,4 +29,9 @@
 
 /* STUB for COMPILATION FINAL SOURCE CODE WILL BE RELEASE ONCE WE FINISH REFACTORING */
 #include "lvgl.h"
+#include "RB05_FlarmParser.h"
 
+void RB05_FlarmParser_ParseData(const uint8_t *data, uint8_t len)
+{
+    
+}

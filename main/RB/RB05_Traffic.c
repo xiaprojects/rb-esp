@@ -28,8 +28,9 @@
 */
 
 /* STUB for COMPILATION FINAL SOURCE CODE WILL BE RELEASE ONCE WE FINISH REFACTORING */
-#ifdef RB_ENABLE_TRAFFIC
 #include "RB05_Traffic.h"
+
+#ifdef RB_ENABLE_TRAFFIC
 
 
 lv_obj_t *RB05_Traffic_CreateScreen(RB05_TrafficStatus *tStatus)
