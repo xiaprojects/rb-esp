@@ -31,4 +31,8 @@
 
 #ifdef RB02_ESP_BLUETOOTH
 /* STUB for COMPILATION FINAL SOURCE CODE WILL BE RELEASE ONCE WE FINISH REFACTORING */
+esp_err_t RB02_BluetoothLowEnergy_Init()
+{
+    return ESP_OK;
+}
 #endif
