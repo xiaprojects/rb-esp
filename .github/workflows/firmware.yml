@@ -107,12 +107,6 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git describe --tags || echo "::warning::no tag reachable; RB_VERSION falls back to the date"
 
-      # RB02.h ends with an #error so that casual clones use the official
-      # binaries; the maintainer comments it out to build. Do the same here.
-      # Safe ONLY because this checkout is throwaway.
-      - name: Lift the compile guard
-        run: sed -i '/#error You shall not compile yourself/d' main/RB/RB02.h
-
       - name: Restore compiler cache
         uses: actions/cache/restore@v4
         with:
@@ -149,6 +143,8 @@ jobs:
         run: |
           export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
           # shellcheck disable=SC2086 # one argument per variant
+          # The script passes -DJOINED_DISCORD=1 to idf.py, which lifts the
+          # compile guard in main/RB/RB02.h; nothing in the tree is edited.
           ./BuildMachine-2.0.sh $VARIANTS
           cp sdkconfig build/RB-*/
 

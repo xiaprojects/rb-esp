@@ -67,10 +67,11 @@ target_include_directories(host_stubs PUBLIC stubs stubs/include "${RB_MAIN}/sc1
 target_compile_options(host_stubs PRIVATE -std=gnu17 -Wall -Wextra)
 
 # ---- Flags shared by every firmware source compiled for the host --------------
-# RB_HOST_TEST lifts the compile guard in main/RB/RB02.h. The stub include dir
+# JOINED_DISCORD lifts the compile guard in main/RB/RB02.h, as the firmware
+# build scripts do; RB_HOST_TEST marks a host build. The stub include dir
 # must come first so that "lvgl.h", "esp_log.h", ... resolve to the fakes.
 add_library(rb_host_flags INTERFACE)
-target_compile_definitions(rb_host_flags INTERFACE RB_HOST_TEST=1)
+target_compile_definitions(rb_host_flags INTERFACE RB_HOST_TEST=1 JOINED_DISCORD=1)
 target_compile_options(rb_host_flags INTERFACE -std=gnu17 -Wall)
 target_include_directories(rb_host_flags INTERFACE
   stubs/include

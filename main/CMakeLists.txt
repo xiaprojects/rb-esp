@@ -63,3 +63,10 @@ idf_component_register(
                                      "./MS4525DO"
                                      "."
                         )
+
+# RB02.h stops the build with an #error unless JOINED_DISCORD is defined, so that
+# casual clones use the official releases. The build scripts and CI opt in with
+#   idf.py -DJOINED_DISCORD=1 app
+if(JOINED_DISCORD)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE JOINED_DISCORD=1)
+endif()

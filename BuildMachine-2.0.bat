@@ -43,11 +43,11 @@ if defined PIXEL_CLOCK (
   echo #define EXAMPLE_LCD_PIXEL_CLOCK_MHZ %PIXEL_CLOCK% >> "main\RB\BuildMachine.h"
 )
 if defined PIXEL_CLOCK (
-  echo [INFO] Running idf.py %IDF_MODE% for %TEMPLATE% (PIXEL_CLOCK=%PIXEL_CLOCK%)
+  echo [INFO] Running idf.py -DJOINED_DISCORD=1 %IDF_MODE% for %TEMPLATE% (PIXEL_CLOCK=%PIXEL_CLOCK%)
 ) else (
-  echo [INFO] Running idf.py %IDF_MODE% for %TEMPLATE%
+  echo [INFO] Running idf.py -DJOINED_DISCORD=1 %IDF_MODE% for %TEMPLATE%
 )
-idf.py %IDF_MODE%
+idf.py -DJOINED_DISCORD=1 %IDF_MODE%
 if errorlevel 1 (
   echo [ERROR] idf.py failed for %TEMPLATE%
   endlocal & goto :eof

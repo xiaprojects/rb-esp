@@ -115,7 +115,8 @@ build() {
   else
     echo "[INFO] Running idf.py $IDF_MODE for $TEMPLATE"
   fi
-  if ! idf.py "$IDF_MODE"; then
+  # JOINED_DISCORD lifts the compile guard in main/RB/RB02.h (see main/CMakeLists.txt)
+  if ! idf.py -DJOINED_DISCORD=1 "$IDF_MODE"; then
     echo "[ERROR] idf.py failed for $TEMPLATE"
     FAILED+=("$OUTFILE")
     return 1
@@ -141,7 +142,7 @@ build() {
 if [ -z "$LIST_ONLY" ]; then
   if [ ! -f build/bootloader/bootloader.bin ] || [ ! -f build/partition_table/partition-table.bin ]; then
     echo "[INFO] Building bootloader and partition table"
-    idf.py bootloader partition-table || exit 1
+    idf.py -DJOINED_DISCORD=1 bootloader partition-table || exit 1
   fi
 fi
 

@@ -240,8 +240,8 @@ they pin were undefined behaviour rather than wrong output.
 ## How it works
 
 * `main/RB/RB02.h` ends with a deliberate `#error` so casual cloners use the
-  official binaries. The harness defines `RB_HOST_TEST`, which lifts that guard
-  and nothing else.
+  official binaries, unless `JOINED_DISCORD` is defined. The harness defines it
+  (as the firmware build scripts do), plus `RB_HOST_TEST` to mark a host build.
 * `stubs/include/` shadows the ESP-IDF, FreeRTOS, driver and LVGL headers. It is
   placed first on the include path. Real project headers (`sc16is750.h`,
   `RB02_Config.h`, …) are used as-is; only the thin HAL underneath is faked.

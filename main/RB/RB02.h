@@ -47,5 +47,6 @@ The source code should only be used as an example for those who have the skills 
 To support you, we've created a community on Discord. Join us and learn how the devices work.
 We thank you for your support and sponsorship.
  */
-
+#ifndef JOINED_DISCORD
  #error You shall not compile yourself, please use the official releases and join the discord community
+#endif

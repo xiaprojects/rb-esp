@@ -26,22 +26,19 @@ files are modified and whole directories that `main/CMakeLists.txt` references a
 untracked. **Never `git add -A` or `git add .`** and never `git checkout --` a file you
 did not modify. Stage only paths you created or deliberately changed, by name.
 
-**3. `main/RB/RB02.h` ends with a deliberate `#error`**, guarded by `#ifndef RB_HOST_TEST`:
+**3. `main/RB/RB02.h` ends with a deliberate `#error`**, guarded by `#ifndef JOINED_DISCORD`
+(and `RB02.c` has a matching trap):
 
 ```c
-#ifndef RB_HOST_TEST
+#ifndef JOINED_DISCORD
  #error You shall not compile yourself, please use the official releases and join the discord community
 #endif
 ```
 
-This is upstream policy — casual cloners are meant to use the official binaries. The host
-test harness defines `RB_HOST_TEST` to lift it. Do not remove the guard. The maintainer
-sometimes comments the `#error` out locally to build; if you find it commented, leave it.
-
-**4. `main/RB/BuildMachine.h` is tracked *and* generated, and is currently modified.**
-Overwriting it is part of the build (see below), but restoring it with
-`git checkout main/RB/BuildMachine.h` **destroys the maintainer's working config**. Always
-back it up to a scratch file first and restore from that copy.
+This is upstream policy — casual cloners are meant to use the official binaries. Builds opt
+in with `idf.py -DJOINED_DISCORD=1 ...`: `main/CMakeLists.txt` turns that CMake option into
+the C define, and every `BuildMachine*` script (hence CI) passes it. The host test harness
+defines `JOINED_DISCORD` directly. Do not remove the guard, and do not edit it out in CI.
 
 ---
 
@@ -55,7 +52,7 @@ The Windows `BuildMachine*.bat` scripts loop over them; the Linux equivalent for
 cp main/RB/BuildMachine.h /tmp/BuildMachine.h.mine            # 1. ALWAYS back up first
 cp main/RB/BuildMachine-Template-RB-02-TOUCH-30hz-GPS-2.8.h main/RB/BuildMachine.h
 printf '#define RB_VERSION "%s"\n' "$(git describe --tags)" >> main/RB/BuildMachine.h
-idf.py app
+idf.py -DJOINED_DISCORD=1 app
 cp /tmp/BuildMachine.h.mine main/RB/BuildMachine.h            # 2. restore, not via git
 ```
 

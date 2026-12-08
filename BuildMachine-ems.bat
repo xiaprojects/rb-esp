@@ -18,20 +18,20 @@ cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=C:\Users\Stefano\.espressif\pyth
 set "TEMPLATE=NONTOUCH-30hz-EMS-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%\RB-04-%VERSION%-%TEMPLATE%.bin
 
 
 set "TEMPLATE=TOUCH-30hz-EMS-2.1"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%\RB-04-%VERSION%-%TEMPLATE%.bin
 
 
 set "TEMPLATE=TOUCH-30hz-EMS-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%\RB-04-%VERSION%-%TEMPLATE%.bin
 

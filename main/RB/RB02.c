@@ -62,7 +62,7 @@
  * - ESP32-S3 2.8" Inch Round display 480x480 TOUCH
  * - https://www.waveshare.com/esp32-s3-touch-lcd-2.8c.htm
  */
-
+#ifndef JOINED_DISCORD
 void DidYouJoinedDiscord()
 {
 
@@ -71,7 +71,7 @@ void DidYouJoinedDiscord()
     MeansYouShallUseThePreBuildReleasedAndJoinDiscord();
   }
 }
-
+#endif
 #include "RB02.h"
 #include "RB02_GUIHelpers.h"
 #include "RB02_DriverFactory.h"

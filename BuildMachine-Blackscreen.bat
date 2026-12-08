@@ -18,21 +18,21 @@ set "TEMPLATE=NONTOUCH-30hz-GPS-2.8-AAT"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 set "TEMPLATE=NONTOUCH-30hz-GPS-2.8-ALD"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 set "TEMPLATE=NONTOUCH-30hz-GPS-2.8-GMT"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 
@@ -40,28 +40,28 @@ set "TEMPLATE=NONTOUCH-30hz-GPS-2.8-MAP"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 set "TEMPLATE=NONTOUCH-30hz-GPS-2.8-SPD"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 set "TEMPLATE=NONTOUCH-30hz-GPS-2.8-TRK"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 set "TEMPLATE=NONTOUCH-30hz-GPS-2.8-TRN"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 
@@ -71,7 +71,7 @@ set "TEMPLATE=NONTOUCH-30hz-GPSDIAG-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 
@@ -79,7 +79,7 @@ set "TEMPLATE=TOUCH-30hz-GPDIAG-2.1"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 
@@ -87,7 +87,7 @@ set "TEMPLATE=TOUCH-30hz-GPSDIAG-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 
@@ -95,7 +95,7 @@ set "TEMPLATE=NONTOUCH-30hz-TRAFFICDIAG-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-05-%VERSION%-%TEMPLATE%.bin
 
 
@@ -103,7 +103,7 @@ set "TEMPLATE=TOUCH-30hz-TRAFFICDIAG-2.1"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-05-%VERSION%-%TEMPLATE%.bin
 
 
@@ -111,7 +111,7 @@ set "TEMPLATE=TOUCH-30hz-TRAFFICDIAG-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-05-%VERSION%-%TEMPLATE%.bin
 
 
@@ -120,7 +120,7 @@ set "TEMPLATE=NONTOUCH-30hz-TRAFFIC-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-05-%VERSION%-%TEMPLATE%.bin
 
 
@@ -128,7 +128,7 @@ set "TEMPLATE=TOUCH-30hz-TRAFFIC-2.1"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-05-%VERSION%-%TEMPLATE%.bin
 
 
@@ -136,7 +136,7 @@ set "TEMPLATE=TOUCH-30hz-TRAFFIC-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-05-%VERSION%-%TEMPLATE%.bin
 
 
@@ -145,7 +145,7 @@ set "TEMPLATE=NONTOUCH-30hz-EMS-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-04-%VERSION%-%TEMPLATE%.bin
 
 
@@ -153,7 +153,7 @@ set "TEMPLATE=TOUCH-30hz-EMS-2.1"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-04-%VERSION%-%TEMPLATE%.bin
 
 
@@ -161,7 +161,7 @@ set "TEMPLATE=TOUCH-30hz-EMS-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-04-%VERSION%-%TEMPLATE%.bin
 
 
@@ -170,7 +170,7 @@ set "TEMPLATE=NONTOUCH-30hz-GPS-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 
@@ -178,7 +178,7 @@ set "TEMPLATE=TOUCH-30hz-GPS-2.1"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
 
 
@@ -186,5 +186,5 @@ set "TEMPLATE=TOUCH-30hz-GPS-2.8"
 copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 echo #define RB_02_28_WORKAROUND_BLACKSCREEN 1 >> main\RB\BuildMachine.h
-C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py app
+C:\Users\Stefano\.espressif\python_env\idf5.5_py3.11_env\Scripts\python C:\Users\Stefano\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%-WorkaroundBlackScreen\RB-02-%VERSION%-%TEMPLATE%.bin
