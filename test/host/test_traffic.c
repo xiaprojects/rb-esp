@@ -18,8 +18,8 @@
  *
  * Units, as the firmware uses them:
  *   store x = relative EAST metres,  y = relative NORTH metres
- *   store z = relative vertical metres; screens show z/100*3.28084, i.e.
- *             flight-level difference (hundreds of feet)
+ *   store z = relative vertical metres; screens show RB05_Traffic_RelativeFL(z),
+ *             z*3.28084/100 to the nearest: flight-level difference (hundreds of feet)
  */
 #include <math.h>
 #include <stdlib.h>
@@ -257,12 +257,12 @@ void test_traffic_list_reports_flight_level_difference_and_range(void)
      * test_known_issue_traffic_list_shows_phantom_rows_for_empty_slots. */
     replay_set_clock(2, 0, 30);
     /* 5000 m east, 10000 m north -> 2.70 + 5.40 NM -> 6 NM slant.
-     * 9778 m vertical -> 9778/100*3.28084 -> +318 FL. */
+     * 9778 m vertical -> 9778*3.28084/100 -> +321 FL. */
     inject(0, "4CA8AF", "RYR74SZ", 5000, -10000, 9778, 136, replay_clock_seconds());
 
     RB05_Traffic_Tick(&ts);
 
-    TEST_ASSERT_EQUAL_STRING(" +318FL RYR74SZ 6NM\n", ts.lv_lines->text);
+    TEST_ASSERT_EQUAL_STRING(" +321FL RYR74SZ 6NM\n", ts.lv_lines->text);
 }
 
 void test_traffic_list_omits_aircraft_silent_for_over_60s(void)
@@ -284,7 +284,7 @@ void test_traffic_list_applies_the_vertical_filter(void)
     replay_set_clock(10, 0, 30);
     uint32_t now = replay_clock_seconds();
     inject(0, "AAAAAA", "LOW", 5000, -5000, 300, 90, now);     /* +9 FL  */
-    inject(1, "BBBBBB", "HIGH", 5000, -5000, 9778, 90, now);   /* +318 FL */
+    inject(1, "BBBBBB", "HIGH", 5000, -5000, 9778, 90, now);   /* +321 FL */
 
     ts.verticalFilter = 2;   /* ftFilter = 20 FL */
     RB05_Traffic_Tick(&ts);
@@ -300,17 +300,13 @@ void test_traffic_list_is_empty_with_no_traffic(void)
     TEST_ASSERT_EQUAL_STRING("", ts.lv_lines->text);
 }
 
-void test_known_issue_relative_altitude_moves_in_100_m_steps(void)
+/* 1.7.3 Both screens show the FL difference to the nearest 100 ft at every
+ * height. They showed `z / (100) * 3.28084` with z an int16_t: the integer
+ * division moved the FL in 100 m (328 ft) steps, up to 3 FL short. The RB
+ * Simulator's target, 132 m (433 ft) above, showed +3FL rather than +4FL. */
+void test_relative_altitude_is_the_nearest_fl_at_every_height(void)
 {
-    /* RB05_Traffic.c and RB05_Radar.c show `z / (100) * 3.28084` with z an
-     * int16_t, so the division is an integer one: the flight-level difference
-     * moves in 100 m (328 ft) steps and reads up to 3 FL short. The RB
-     * Simulator's target, 132 m (433 ft) above, shows +3FL rather than +4FL.
-     * Fix: `z * 3.28084 / 100`. The vertical filter in both files compares
-     * the same expression, and the +318FL that three other tests expect for
-     * 9778 m becomes +321FL. */
     replay_set_clock(2, 0, 30);
-    int wrong = 0;
     long shown_132 = 0;
     for (int z = -1000; z <= 1000; z++)
     {
@@ -321,18 +317,35 @@ void test_known_issue_relative_altitude_moves_in_100_m_steps(void)
         long on_radar = strtol(ts.lv_obstacles_label[0]->text, NULL, 10);
         /* the nearest FL; either way at an exact half */
         double fl = z * 3.28084 / 100;
-        wrong += fabs(shown - fl) > 0.5001 || fabs(on_radar - fl) > 0.5001;
+        char msg[48];
+        snprintf(msg, sizeof(msg), "z = %d m, FL %+.2f", z, fl);
+        TEST_ASSERT_TRUE_MESSAGE(fabs(shown - fl) <= 0.5001, msg);
+        TEST_ASSERT_TRUE_MESSAGE(fabs(on_radar - fl) <= 0.5001, msg);
         if (z == 132)
             shown_132 = shown;
     }
-    if (wrong > 0)
-    {
-        static char msg[160];
-        snprintf(msg, sizeof(msg),
-                 "known issue: %d of 2001 heights from -1000 to +1000 m show the wrong FL, +132 m as %+ldFL (RB05_Traffic.c, RB05_Radar.c)",
-                 wrong, shown_132);
-        TEST_IGNORE_MESSAGE(msg);
-    }
+    TEST_ASSERT_EQUAL_INT32(4, shown_132);
+}
+
+/* The helper itself, and no "-0FL" for a target just below: %+.0f of -0.33
+ * printed it, an int prints +0FL */
+void test_relative_fl_rounds_to_the_nearest(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, RB05_Traffic_RelativeFL(0));
+    TEST_ASSERT_EQUAL_INT(0, RB05_Traffic_RelativeFL(10));
+    TEST_ASSERT_EQUAL_INT(0, RB05_Traffic_RelativeFL(-10));
+    TEST_ASSERT_EQUAL_INT(4, RB05_Traffic_RelativeFL(132));
+    TEST_ASSERT_EQUAL_INT(7, RB05_Traffic_RelativeFL(199));
+    TEST_ASSERT_EQUAL_INT(-33, RB05_Traffic_RelativeFL(-1000));
+    TEST_ASSERT_EQUAL_INT(1075, RB05_Traffic_RelativeFL(32767));
+    TEST_ASSERT_EQUAL_INT(-1075, RB05_Traffic_RelativeFL(-32768));
+
+    replay_set_clock(2, 0, 30);
+    inject(0, "F84DDF", "AI0042", 1008, 2949, -10, 90, replay_clock_seconds());
+    RB05_Traffic_Tick(&ts);
+    RB05_Radar_Tick(&ts);
+    TEST_ASSERT_EQUAL_STRING(" +0FL AI0042 1NM\n", ts.lv_lines->text);
+    TEST_ASSERT_EQUAL_STRING("+0FL\nAI0042", ts.lv_obstacles_label[0]->text);
 }
 
 /* ====================================================================== */
@@ -360,7 +373,7 @@ void test_radar_places_a_target_by_relative_geometry(void)
     TEST_ASSERT_INT_WITHIN(1, 40, icon->x);
     TEST_ASSERT_INT_WITHIN(1, 81, icon->y);
     TEST_ASSERT_EQUAL_INT16(1360, icon->angle);
-    TEST_ASSERT_EQUAL_STRING("+318FL\nRYR74SZ", ts.lv_obstacles_label[0]->text);
+    TEST_ASSERT_EQUAL_STRING("+321FL\nRYR74SZ", ts.lv_obstacles_label[0]->text);
 }
 
 void test_radar_label_tracks_the_icon(void)
@@ -872,7 +885,7 @@ void test_traffic_list_has_no_phantom_rows_at_any_time_of_day(void)
     replay_set_clock(10, 30, 0);
     inject(0, "4CA8AF", "RYR74SZ", 5000, -10000, 9778, 136, replay_clock_seconds());
     RB05_Traffic_Tick(&ts);
-    TEST_ASSERT_EQUAL_STRING(" +318FL RYR74SZ 6NM\n", ts.lv_lines->text);
+    TEST_ASSERT_EQUAL_STRING(" +321FL RYR74SZ 6NM\n", ts.lv_lines->text);
 }
 
 /* Feed one synthetic $PFLAA with a given ICAO hex and callsign. */
@@ -1076,7 +1089,8 @@ int main(void)
     RUN_TEST(test_traffic_list_omits_aircraft_silent_for_over_60s);
     RUN_TEST(test_traffic_list_applies_the_vertical_filter);
     RUN_TEST(test_traffic_list_is_empty_with_no_traffic);
-    RUN_TEST(test_known_issue_relative_altitude_moves_in_100_m_steps);
+    RUN_TEST(test_relative_altitude_is_the_nearest_fl_at_every_height);
+    RUN_TEST(test_relative_fl_rounds_to_the_nearest);
 
     RUN_TEST(test_radar_starts_at_zoom_level_7);
     RUN_TEST(test_radar_places_a_target_by_relative_geometry);

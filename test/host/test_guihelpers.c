@@ -1,6 +1,7 @@
 /*
  * Unit tests for the pure helpers in main/RB/RB02_GUIHelpers.c:
- * NMEA coordinate conversion, NMEA checksum, QNH suggestion, model string.
+ * NMEA coordinate conversion, NMEA checksum, QNH suggestion, model string,
+ * ISA pressure altitude.
  */
 #include <math.h>
 #include <stdio.h>
@@ -97,9 +98,41 @@ void test_qnh_standard_atmosphere_near_sea_level(void)
 
 void test_qnh_standard_atmosphere_at_1000m(void)
 {
-    /* ISA at 1000 m: 89.9 kPa. The linear ft/hPa table is a coarse
-     * approximation, so allow a few hPa. */
-    TEST_ASSERT_UINT16_WITHIN(3, 1013, RB02_SuggestedQNH(1000.0f, 89875));
+    /* ISA at 1000 m: 89.9 kPa. The inverse ISA law is exact: no tolerance */
+    TEST_ASSERT_EQUAL_UINT16(1013, RB02_SuggestedQNH(1000.0f, 89875));
+}
+
+void test_qnh_standard_atmosphere_at_altitude(void)
+{
+    /* 3,000 m and 5,000 m on a standard day, where the former linear table was
+     * several hPa off */
+    TEST_ASSERT_EQUAL_UINT16(1013, RB02_SuggestedQNH(3000.0f, 70097));
+    TEST_ASSERT_EQUAL_UINT16(1013, RB02_SuggestedQNH(5000.0f, 54005));
+}
+
+/* With the suggested QNH set, the altimeter reads the GPS altitude: the
+ * suggestion is whole hPa, so within half an hPa, about 15 ft low down */
+void test_qnh_suggestion_makes_the_altimeter_read_gps(void)
+{
+    static const float qnhs[] = {980.0f, 1013.25f, 1040.0f};
+    for (unsigned q = 0; q < sizeof(qnhs) / sizeof(qnhs[0]); q++)
+        for (float meters = 100; meters <= 4000; meters += 300)
+        {
+            float feet = meters * 3.28084f;
+            int32_t pressure = (int32_t)(qnhs[q] * 100 * pow(1 - feet / 145366.45, 1 / 0.190284));
+            uint16_t qnh = RB02_SuggestedQNH(meters, pressure);
+            int32_t altimeter = 0;
+            TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerAltitude(pressure, qnh, &altimeter));
+            TEST_ASSERT_INT32_WITHIN(2000, (int32_t)(feet * 100), altimeter); /* 20 ft */
+        }
+}
+
+void test_qnh_impossible_inputs_return_standard(void)
+{
+    TEST_ASSERT_EQUAL_UINT16(1013, RB02_SuggestedQNH(50000.0f, 95000)); /* above the ISA model */
+    TEST_ASSERT_EQUAL_UINT16(1013, RB02_SuggestedQNH(300.0f, 0));
+    TEST_ASSERT_EQUAL_UINT16(1013, RB02_SuggestedQNH(300.0f, -5));
+    TEST_ASSERT_EQUAL_UINT16(1013, RB02_SuggestedQNH(NAN, 95000));
 }
 
 void test_qnh_increases_with_static_pressure(void)
@@ -249,10 +282,9 @@ void test_turn_unknown_rate_is_wings_level(void)
 /* ---- Barometer plausibility ---- */
 void test_baro_plausible_above_12000_ft(void)
 {
-    /* ~15,000 ft: 572 hPa; the linear altimeter reads (1013-572)*30 = 13,230 ft */
-    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(57200, 1323000));
-    /* ~25,000 ft: 376 hPa */
-    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(37600, 1911000));
+    /* ~15,000 ft: 572 hPa; ~25,000 ft: 376 hPa */
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(57200, 1500000));
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(37600, 2500000));
 }
 
 void test_baro_implausible_outside_sensor_range(void)
@@ -266,6 +298,81 @@ void test_baro_keeps_minus_1000_ft_floor(void)
 {
     TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerPlausible(104600, -99000));
     TEST_ASSERT_EQUAL_UINT8(0, RB02_BarometerPlausible(104700, -100030));
+}
+
+/* ---- ISA pressure altitude ------------------------------------------------ */
+
+/* Pressure in Pa at each altitude, 145366.45 ft * (1 - (P / QNH)^0.190284)
+ * solved for P: the table every altimeter is built to */
+static const struct { float qnh; int32_t feet; int32_t pressure; } ISA[] = {
+    {1013.25f, 0, 101325},    {1013.25f, 1000, 97715},  {1013.25f, 3000, 90808},
+    {1013.25f, 5000, 84301},  {1013.25f, 10000, 69670}, {1013.25f, 15000, 57168},
+    {1013.25f, 20000, 46547}, {980.0f, 0, 98000},       {980.0f, 3000, 87828},
+    {980.0f, 10000, 67384},   {980.0f, 20000, 45019},   {1040.0f, 0, 104000},
+    {1040.0f, 3000, 93205},   {1040.0f, 10000, 71510},  {1040.0f, 20000, 47776},
+};
+
+void test_pressure_altitude_follows_the_isa_table(void)
+{
+    for (unsigned i = 0; i < sizeof(ISA) / sizeof(ISA[0]); i++)
+    {
+        char msg[48];
+        snprintf(msg, sizeof(msg), "%ld ft at QNH %.2f", (long)ISA[i].feet, ISA[i].qnh);
+        /* within 1 ft: the table's pressure is rounded to 1 Pa, under 1 ft */
+        TEST_ASSERT_FLOAT_WITHIN_MESSAGE(100, ISA[i].feet * 100.0f,
+                                         RB02_PressureAltitude(ISA[i].pressure, ISA[i].qnh), msg);
+        int32_t altimeter = 0;
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, RB02_BarometerAltitude(ISA[i].pressure, ISA[i].qnh, &altimeter), msg);
+        TEST_ASSERT_INT32_WITHIN_MESSAGE(100, ISA[i].feet * 100, altimeter, msg);
+    }
+}
+
+/* The former straight 30 ft/hPa: 155 ft high at 3,000 ft, 504 ft low at
+ * 10,000 ft. Kept apart so a return to it names itself. */
+void test_pressure_altitude_is_not_30_ft_per_hpa(void)
+{
+    int32_t altimeter = 0;
+    RB02_BarometerAltitude(90808, 1013.25f, &altimeter);
+    TEST_ASSERT_INT32_WITHIN(100, 300000, altimeter);
+    RB02_BarometerAltitude(69670, 1013.25f, &altimeter);
+    TEST_ASSERT_INT32_WITHIN(100, 1000000, altimeter);
+}
+
+void test_pressure_altitude_rejects_non_positive_inputs(void)
+{
+    TEST_ASSERT_TRUE(isnan(RB02_PressureAltitude(0, 1013)));
+    TEST_ASSERT_TRUE(isnan(RB02_PressureAltitude(-1, 1013)));
+    TEST_ASSERT_TRUE(isnan(RB02_PressureAltitude(101325, 0)));
+    TEST_ASSERT_TRUE(isnan(RB02_PressureAltitude(NAN, 1013)));
+    TEST_ASSERT_TRUE(isnan(RB02_PressureAltitude(101325, NAN)));
+}
+
+/* Rejected samples leave the altimeter alone; no float reaches an int out of
+ * range (UBSan) */
+void test_barometer_altitude_rejects_implausible_samples(void)
+{
+    static const float cases[][2] = {
+        {29999, 1013},  {110001, 1013}, {0, 1013},       {NAN, 1013}, {INFINITY, 1013},
+        {3.4e10f, 1013}, {-3.4e10f, 1013}, {101325, 0},  {101325, -1013}, {101325, NAN},
+        {105100, 1013}, /* -1,000 ft floor */
+        {101325, 1e-30f}, /* altitude far past int32 */
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        int32_t altimeter = 4242;
+        TEST_ASSERT_EQUAL_UINT8(0, RB02_BarometerAltitude(cases[i][0], cases[i][1], &altimeter));
+        TEST_ASSERT_EQUAL_INT32(4242, altimeter);
+    }
+}
+
+/* No ceiling: the BMP280's own 300 hPa floor is about 30,000 ft */
+void test_barometer_altitude_has_no_12000_ft_ceiling(void)
+{
+    int32_t altimeter = 0;
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerAltitude(57168, 1013.25f, &altimeter));
+    TEST_ASSERT_INT32_WITHIN(100, 1500000, altimeter);
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerAltitude(30000, 1013.25f, &altimeter));
+    TEST_ASSERT_INT32_WITHIN(1000, 3005274, altimeter);
 }
 
 int main(void)
@@ -284,6 +391,9 @@ int main(void)
     RUN_TEST(test_qnh_zero_gps_altitude_returns_standard);
     RUN_TEST(test_qnh_standard_atmosphere_near_sea_level);
     RUN_TEST(test_qnh_standard_atmosphere_at_1000m);
+    RUN_TEST(test_qnh_standard_atmosphere_at_altitude);
+    RUN_TEST(test_qnh_suggestion_makes_the_altimeter_read_gps);
+    RUN_TEST(test_qnh_impossible_inputs_return_standard);
     RUN_TEST(test_qnh_increases_with_static_pressure);
     RUN_TEST(test_qnh_increases_with_altitude_at_same_pressure);
     RUN_TEST(test_checkfile_missing_returns_zero);
@@ -302,5 +412,10 @@ int main(void)
     RUN_TEST(test_baro_plausible_above_12000_ft);
     RUN_TEST(test_baro_implausible_outside_sensor_range);
     RUN_TEST(test_baro_keeps_minus_1000_ft_floor);
+    RUN_TEST(test_pressure_altitude_follows_the_isa_table);
+    RUN_TEST(test_pressure_altitude_is_not_30_ft_per_hpa);
+    RUN_TEST(test_pressure_altitude_rejects_non_positive_inputs);
+    RUN_TEST(test_barometer_altitude_rejects_implausible_samples);
+    RUN_TEST(test_barometer_altitude_has_no_12000_ft_ceiling);
     return UNITY_END();
 }

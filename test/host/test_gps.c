@@ -302,7 +302,7 @@ static void auto_qnh_ready(float qnh)
 {
     status.settingsAutoQNH = 1;
     Operative_BMP280 = 1;
-    bmp280Pressure = 97800; /* RB02_SuggestedQNH(300 m, 97800 Pa) == 1013 */
+    bmp280Pressure = 97747; /* ISA at 300 m for QNH 1013: RB02_SuggestedQNH(300 m, 97747 Pa) == 1013 */
     QNH = qnh;
 }
 

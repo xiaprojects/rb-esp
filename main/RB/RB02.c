@@ -1832,7 +1832,7 @@ void update_TurnSlip_lvgl_tick(lv_timer_t *t)
   float range_Y = 16;
   lv_obj_set_pos(Screen_TurnSlip_Obj_Ball, -range_X * fay, 88 - abs((int)(range_Y * fay)));
   // 1.1.3 Bugfix: Bias was not applied to Turn & Slip
-  // 1.7.4 Standard rate on the 2 MIN. mark, as on a real turn coordinator
+  // 1.7.3 Standard rate on the 2 MIN. mark, as on a real turn coordinator
   lv_img_set_angle(Screen_TurnSlip_Obj_Turn, RB02_TurnCoordinatorAngle(ydpg));
 }
 
@@ -2924,7 +2924,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
                0.0,
                0.0,
                AttitudeBalanceAlphaAerobatics,
-               // 1.7.4 Turn rate for the RB-09 Turn & Slip, appended so older slaves ignore it
+               // 1.7.3 Turn rate for the RB-09 Turn & Slip, appended so older slaves ignore it
                AttitudeYawDegreePerSecond);
         printf("%s*%02X\n", buf,nmeaChecksum(buf));
         // 1.7.2 Air data for an RB-09 remote display, only while the barometer is
@@ -5025,7 +5025,7 @@ static void Onboard_create_TurnSlip(lv_obj_t *parent)
   lv_obj_set_size(Screen_TurnSlip_Obj_Turn, fi_tc_airplane.header.w, fi_tc_airplane.header.h);
   lv_style_set_img_recolor(&style, lv_color_white());
 
-  // 1.7.4 Pivot on the dial's centre, 18 px below the screen's: the wings at
+  // 1.7.3 Pivot on the dial's centre, 18 px below the screen's: the wings at
   // rest sit on the level marks of turn_coordinator.c, not above them
   lv_obj_align(Screen_TurnSlip_Obj_Turn, LV_ALIGN_CENTER, 0, 18);
   Screen_TurnSlip_Obj_Ball = _screenBall;

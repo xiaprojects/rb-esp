@@ -64,7 +64,7 @@ static RB09_SlaveData *const slave = &status.slaveData;
 
 /* The literals in the RB09_Slave.c comment, checksums computed independently */
 #define RBATT_EXAMPLE "$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04,-3.00*53"
-/* As a master before 1.7.4, RB-Sim among them, sends it: no turn rate */
+/* As a master before 1.7.3, RB-Sim among them, sends it: no turn rate */
 #define RBATT_EXAMPLE_17 "$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04*4F"
 #define RBAIR_EXAMPLE "$RBAIR,29.921,29.92,15.0,500,120,20,270*7C"
 
@@ -748,7 +748,7 @@ void test_loop_turn_rate_follows_a_standard_rate_turn(void)
     TEST_ASSERT_LESS_THAN_FLOAT(3.3f, peak);
 }
 
-/* A 1.7.4 master sends its own turn rate: shown as is, from the first
+/* A 1.7.3 master sends its own turn rate: shown as is, from the first
  * sentence, with no smoothing lag and whatever the yaw does */
 void test_loop_uses_the_master_turn_rate(void)
 {
@@ -802,6 +802,14 @@ void test_loop_turn_rate_restarts_after_a_gap(void)
 
 /* ---- RB09_Slave_Loop(): air data ------------------------------------------- */
 
+/* The ISA pressure altitude in hundredths of feet, in double and written out
+ * here rather than through RB02_PressureAltitude(), so the reference does not
+ * share the firmware's code */
+static double isa_altimeter(double pressurePa, double qnhHpa)
+{
+    return 145366.45 * 100 * (1 - pow(pressurePa / (qnhHpa * 100), 0.190284));
+}
+
 void test_loop_standard_day(void)
 {
     fresh_air(29.92f, 29.92f);
@@ -815,15 +823,25 @@ void test_loop_standard_day(void)
     TEST_ASSERT_EQUAL_INT32(1500, bmp280Temperature);    /* centi-Celsius */
 }
 
-/* Altimeter is *100 feet, as Get_BMP280() writes it: 4.28 inHg below QNH at
- * the firmware's 30 ft/hPa is 4348.1 ft. */
+/* Altimeter is *100 feet, as Get_BMP280() writes it: 25.84 inHg at QNH 30.12
+ * is 4178.2 ft by the ISA law (the former 30 ft/hPa said 4348.1 ft). */
 void test_loop_altitude_in_get_bmp280_units(void)
 {
     fresh_air(25.84f, 30.12f);
     RB09_Slave_Loop(&status);
     TEST_ASSERT_EQUAL_UINT8(1, Operative_BMP280);
-    TEST_ASSERT_INT32_WITHIN(100, 434812, Altimeter);
-    TEST_ASSERT_INT32_WITHIN(100, (int32_t)(((QNH * 100) - bmp280Pressure) * 30.0), Altimeter);
+    TEST_ASSERT_INT32_WITHIN(100, 417825, Altimeter);
+    TEST_ASSERT_INT32_WITHIN(100, (int32_t)isa_altimeter(bmp280Pressure, QNH), Altimeter);
+}
+
+/* The slave kept the 12,000 ft ceiling Get_BMP280() dropped in 1.1.6: above it
+ * the RB-09 altimeter went INOP while its master's still read */
+void test_loop_no_12000_ft_ceiling(void)
+{
+    fresh_air(18.0f, 29.92f); /* 13,398 ft */
+    RB09_Slave_Loop(&status);
+    TEST_ASSERT_EQUAL_UINT8(1, Operative_BMP280);
+    TEST_ASSERT_INT32_WITHIN(100, 1339786, Altimeter);
 }
 
 /* Variometer is 0.01 feet/second, which update_Variometer_lvgl_tick() turns
@@ -872,7 +890,7 @@ void test_loop_implausible_air_data_is_inop(void)
         {29.92f, 35.0f},      /* QNH 1185 hPa */
         {9999999.0f, 29.92f}, /* pressure far past int32 Pa */
         {0.0f, 29.92f},
-        {18.0f, 29.92f},      /* 12110 ft: above the 12000 ft Get_BMP280() accepts */
+        {8.0f, 29.92f},       /* 271 hPa: below the BMP280's 300 hPa, as Get_BMP280() */
     };
     for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     {
@@ -1011,11 +1029,14 @@ void test_master_air_reaches_the_slave_instruments(void)
     static const float qnhs[] = {1013.0f, 985.0f, 1031.0f};
     static const int32_t varios[] = {-2000, -1, 0, 1, 833, 3333}; /* 0.01 ft/s */
     for (unsigned q = 0; q < sizeof(qnhs) / sizeof(qnhs[0]); q++)
-        for (int32_t feet = -500; feet <= 11500; feet += 250)
+        for (int32_t feet = -500; feet <= 25000; feet += 250)
             for (unsigned v = 0; v < sizeof(varios) / sizeof(varios[0]); v++)
             {
-                int32_t pressure = (int32_t)(qnhs[q] * 100 - feet * 100 / 30.0);
-                int32_t masterAltimeter = (int32_t)(((qnhs[q] * 100) - pressure) * 30.0);
+                int32_t pressure = (int32_t)(qnhs[q] * 100 * pow(1 - feet / 145366.45, 1 / 0.190284));
+                /* What Get_BMP280() writes on the master */
+                int32_t masterAltimeter = 0;
+                TEST_ASSERT_EQUAL_UINT8(1, RB02_BarometerAltitude(pressure, qnhs[q], &masterAltimeter));
+                TEST_ASSERT_INT32_WITHIN(100, feet * 100, masterAltimeter); /* 1 ft */
                 TEST_ASSERT_EQUAL_UINT8(1, master_sends_air(pressure, qnhs[q], varios[v]));
                 RB09_Slave_Loop(&status);
                 TEST_ASSERT_EQUAL_UINT8(1, Operative_BMP280);
@@ -1122,7 +1143,7 @@ static void check_rb09_instruments(const char *rbatt, const char *rbair)
     double qnh = recorded_field(rbair, 1) * 33.8639;
     TEST_ASSERT_FLOAT_WITHIN(0.001f, (float)qnh, QNH);
     TEST_ASSERT_INT32_WITHIN(1, (int32_t)(pressure + 0.5), bmp280Pressure);
-    TEST_ASSERT_INT32_WITHIN(10, (int32_t)((qnh * 100 - pressure) * 30), Altimeter); /* 0.1 ft */
+    TEST_ASSERT_INT32_WITHIN(10, (int32_t)isa_altimeter(pressure, qnh), Altimeter); /* 0.1 ft */
     TEST_ASSERT_INT32_WITHIN(2, (int32_t)(recorded_field(rbair, 3) * 100 / 60), Variometer);
     TEST_ASSERT_INT32_WITHIN(1, (int32_t)(recorded_field(rbair, 2) * 100), bmp280Temperature);
     int kmh10 = -1;
@@ -1190,33 +1211,18 @@ void test_rbsim_rb09_silence_raises_the_inop(void)
     TEST_ASSERT_EQUAL_UINT8(0, RB09_Slave_AirspeedKmh10(slave, NULL));
 }
 
-void test_known_issue_altimeter_is_linear_in_pressure(void)
+/* 1.7.3 The RB-09 altimeter follows the ISA pressure law,
+ * 145366.45 ft * (1 - (P / QNH)^0.190284), on the pressure and QNH the
+ * simulator sent. Before, Get_BMP280() and RB09_Slave_Loop() used a straight
+ * 30 ft/hPa: 154 ft high at 3,000 ft and 507 ft low at 10,000 ft. */
+void test_rbsim_rb09_altimeter_follows_isa(void)
 {
-    /* Get_BMP280() in BMP280.c turns pressure into altitude at a constant
-     * 30 ft/hPa below QNH, and RB09_Slave_Loop() copies it so an RB-09 reads
-     * like its master. An altimeter follows the ISA pressure law,
-     * 145366.45 ft * (1 - (P / QNH)^0.190284): on a standard day the straight
-     * line reads 154 ft high at 3000 ft and 507 ft low at 10000 ft, and the
-     * gap keeps growing to its 12000 ft limit. Here with the pressure and QNH
-     * the simulator sent. Fix: the ISA law in both places, keeping the range
-     * check on the result. test_loop_altitude_in_get_bmp280_units,
-     * test_master_air_reaches_the_slave_instruments and
-     * check_rb09_instruments() model the master's formula and change with it. */
     replay_rb09(NULL);
     const char *rbair = last_recorded("RBAIR");
-    double pressure = recorded_field(rbair, 0) * 33.8639;
+    double pressure = recorded_field(rbair, 0) * 3386.39;
     double qnh = recorded_field(rbair, 1) * 33.8639;
-    double isa = 145366.45 * (1 - pow(pressure / qnh, 0.190284));
-    double shown = Altimeter / 100.0;
-    if (fabs(shown - isa) > 20)
-    {
-        static char msg[160];
-        snprintf(msg, sizeof(msg),
-                 "known issue: %.1f hPa at QNH %.1f shows %.0f ft, the ISA altitude is %.0f ft (BMP280.c, RB09_Slave.c)",
-                 pressure, qnh, shown, isa);
-        TEST_IGNORE_MESSAGE(msg);
-    }
-    TEST_ASSERT_DOUBLE_WITHIN(20, isa, shown);
+    TEST_ASSERT_EQUAL_UINT8(1, Operative_BMP280);
+    TEST_ASSERT_DOUBLE_WITHIN(1, isa_altimeter(pressure, qnh) / 100, Altimeter / 100.0); /* 1 ft */
 }
 
 int main(void)
@@ -1264,6 +1270,7 @@ int main(void)
     RUN_TEST(test_loop_turn_rate_falls_back_to_the_yaw);
     RUN_TEST(test_loop_standard_day);
     RUN_TEST(test_loop_altitude_in_get_bmp280_units);
+    RUN_TEST(test_loop_no_12000_ft_ceiling);
     RUN_TEST(test_loop_variometer_units);
     RUN_TEST(test_loop_adopts_the_master_qnh);
     RUN_TEST(test_loop_implausible_air_data_is_inop);
@@ -1280,7 +1287,7 @@ int main(void)
     RUN_TEST(test_rbsim_rb09_drives_every_instrument_without_inop);
     RUN_TEST(test_rbsim_rb09_turn_needle_follows_the_bank);
     RUN_TEST(test_rbsim_rb09_silence_raises_the_inop);
-    RUN_TEST(test_known_issue_altimeter_is_linear_in_pressure);
+    RUN_TEST(test_rbsim_rb09_altimeter_follows_isa);
     int failures = UNITY_END();
     fixture_lines_free(&rb09);
     return failures;

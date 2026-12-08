@@ -75,7 +75,7 @@ Where, as rb_increase_lvgl_tick() in RB02.c sends it:
 - 0.00                = Compass in degrees
 - 0.04                = Attitude filter beta (AttitudeBalanceAlphaAerobatics)
 - -3.00               = Turn rate in degrees/second (AttitudeYawDegreePerSecond),
-                        since 1.7.4. A master that does not send it (RB-Sim, an
+                        since 1.7.3. A master that does not send it (RB-Sim, an
                         older RB-01): the slave works it out from the yaw
 - *hh = Checksum
 
@@ -402,11 +402,12 @@ void RB09_Slave_Loop(RB02_Status *status)
     }
     float qnh = slave->qnhInHg * 33.8639;
     float pressure = slave->pressureInHg * 3386.39;
-    // Same as Get_BMP280(): Altimeter is *100 feet
-    float AltimeterNew = ((qnh * 100) - pressure) * 30.0;
-    // Same range as Get_BMP280(), checked before anything is converted to int.
+    // Same as Get_BMP280(): Altimeter is *100 feet, ISA pressure altitude, and
+    // the same plausibility, checked before anything is converted to int.
+    // 1.7.3 No 12,000 ft ceiling any more, which Get_BMP280() dropped in 1.1.6.
     // The QNH bounds are the recorded sea level extremes with margin.
-    if (qnh < 850 || qnh > 1100 || AltimeterNew < -100000 || AltimeterNew > 1200000)
+    int32_t AltimeterNew = 0;
+    if (qnh < 850 || qnh > 1100 || RB02_BarometerAltitude(pressure, qnh, &AltimeterNew) == 0)
     {
         Operative_BMP280 = 0;
         return;

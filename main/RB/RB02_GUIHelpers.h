@@ -51,6 +51,20 @@ int16_t RB02_VariometerNeedleAngle(int32_t variometer);
 #define RB02_BARO_MIN_PA 30000
 #define RB02_BARO_MAX_PA 110000
 uint8_t RB02_BarometerPlausible(int32_t pressurePa, int32_t altimeterHundredthsFeet);
+// 1.7.3 Altitude from pressure by the ISA law, as a real altimeter reads it:
+// 145366.45 ft * (1 - (P / QNH)^0.190284). No temperature correction, so it is
+// indicated altitude. The former straight 30 ft/hPa read 155 ft high at 3,000 ft
+// and 500 ft low at 10,000 ft.
+#define RB02_ISA_FEET 145366.45f
+#define RB02_ISA_EXPONENT 0.190284f
+// Hundredths of feet, as Altimeter holds them. NAN when the pressure or the QNH
+// is not positive.
+float RB02_PressureAltitude(float pressurePa, float qnhHpa);
+// One barometer sample to the Altimeter, shared by Get_BMP280() and the RB-09
+// slave so both read alike: 1 and *altimeter set when RB02_BarometerPlausible()
+// accepts it, 0 and *altimeter untouched otherwise. Any float is safe, NAN and
+// values past int32 included.
+uint8_t RB02_BarometerAltitude(float pressurePa, float qnhHpa, int32_t *altimeter);
 // Turn coordinator: the airplane symbol of a real instrument puts its wing on
 // the "2 MIN." mark at standard rate, 3 deg/s (360 deg in 2 minutes). On
 // turn_coordinator.c that mark is 18.8 deg from level, measured about the

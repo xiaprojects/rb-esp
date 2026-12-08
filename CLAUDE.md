@@ -92,8 +92,8 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 7 suites, ~235 tests, 3 `TEST_IGNORE` markers (1 in `test_madgwick`, 1 each in `test_slave` and `test_traffic`
-from the RB Simulator replays; none in `test_gps` or `test_ems_parser`). Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 7 suites, ~265 tests, 1 `TEST_IGNORE` marker (in `test_madgwick`; none in
+`test_gps`, `test_ems_parser`, `test_slave` or `test_traffic`). Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the
@@ -201,8 +201,9 @@ latitude and longitude signs. The FLARM scanners have no such dependency and do 
 
 **Traffic units.** In `FlarmObstacle`: `x` = relative **east** metres, `y` = relative
 **north** metres, `z` = relative vertical **metres** (the source comment saying feet is
-wrong). Screens display `z / 100 * 3.28084`, i.e. a flight-level difference in hundreds of
-feet — and that division is integer, so it quantizes to 100 m steps. All four are `int16_t`,
+wrong). Screens display `RB05_Traffic_RelativeFL(z)` (`RB05_FlarmParser.h`), i.e. a
+flight-level difference in hundreds of feet, rounded — multiply before dividing: the former
+`z / (100) * 3.28084` was an integer division in 100 m steps. All four are `int16_t`,
 so large values wrap. Age comparisons must use `RB05_Traffic_Age()`
 (`RB05_FlarmParser.h`), which survives the seconds-of-day rollover at midnight.
 

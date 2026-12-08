@@ -27,6 +27,7 @@
 */
 #include "RB02_GUIHelpers.h"
 #include <stdio.h>
+#include <math.h>
 
 float nmea_to_decimal(float nmea_coord)
 {
@@ -41,11 +42,20 @@ uint16_t RB02_SuggestedQNH(float GPSAltitudeMeters, int32_t CurrentPressure)
     {
         return 1013;
     }
-    // Conversion table
-    float ftXhPa = 27.5 + (GPSAltitudeMeters / 1500);
-    // Altimeter is *100 feet
-    int32_t SuggestedQNH = (((GPSAltitudeMeters * 3.28084 * 100.0) / ftXhPa) + CurrentPressure) / 100.0;
-    return SuggestedQNH;
+    // 1.7.3 The inverse of RB02_PressureAltitude(): the QNH that makes the
+    // altimeter read the GPS altitude, not the former linear ft/hPa table
+    float base = 1.0f - GPSAltitudeMeters * 3.28084f / RB02_ISA_FEET;
+    if (!(base > 0) || CurrentPressure <= 0)
+    {
+        return 1013;
+    }
+    float SuggestedQNH = CurrentPressure / 100.0f / powf(base, 1.0f / RB02_ISA_EXPONENT);
+    // Also catches NaN, and anything a uint16_t cannot hold
+    if (!(SuggestedQNH > 0 && SuggestedQNH < 65535))
+    {
+        return 1013;
+    }
+    return (uint16_t)(SuggestedQNH + 0.5f);
 }
 
 lv_obj_t *RB02_GUIHelpers_CreateBase(lv_obj_t *parent, const lv_img_dsc_t *backgroundImageName)
@@ -208,5 +218,30 @@ uint8_t RB02_BarometerPlausible(int32_t pressurePa, int32_t altimeterHundredthsF
         return 0;
     if (altimeterHundredthsFeet < -100000)
         return 0;
+    return 1;
+}
+
+float RB02_PressureAltitude(float pressurePa, float qnhHpa)
+{
+    // Also catches NaN
+    if (!(pressurePa > 0) || !(qnhHpa > 0))
+        return NAN;
+    return RB02_ISA_FEET * 100.0f * (1.0f - powf(pressurePa / (qnhHpa * 100.0f), RB02_ISA_EXPONENT));
+}
+
+uint8_t RB02_BarometerAltitude(float pressurePa, float qnhHpa, int32_t *altimeter)
+{
+    // The pressure range first, so neither cast below sees NaN or an
+    // out-of-range float. Inside it the altitude is finite for any positive
+    // QNH: the BMP280 floor of 300 hPa is 30,000 ft at QNH 1013.
+    if (!(pressurePa >= RB02_BARO_MIN_PA && pressurePa <= RB02_BARO_MAX_PA))
+        return 0;
+    float altitude = RB02_PressureAltitude(pressurePa, qnhHpa);
+    if (!(altitude > -2000000000.0f && altitude < 2000000000.0f))
+        return 0;
+    int32_t altitudeHundredthsFeet = (int32_t)altitude;
+    if (RB02_BarometerPlausible((int32_t)(pressurePa + 0.5f), altitudeHundredthsFeet) == 0)
+        return 0;
+    *altimeter = altitudeHundredthsFeet;
     return 1;
 }

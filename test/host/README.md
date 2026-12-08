@@ -35,9 +35,9 @@ the same dialect ESP-IDF uses).
 Tests named `test_known_issue_*` document firmware defects found while writing
 the suite. They `TEST_IGNORE` themselves while the defect is present and become
 ordinary assertions as soon as it is fixed, so they never block CI but are
-visible in every run. Eight remain: one in `test_madgwick`, four in `test_gps`
-(see [GPS input](#gps-input)), and one each in `test_ems_parser`, `test_slave`
-and `test_traffic` (see [RB Simulator recordings](#rb-simulator-recordings)).
+visible in every run. One remains, in `test_madgwick`. The two found with the
+RB Simulator recordings were fixed in 1.7.3 and are live assertions now (see
+[RB Simulator recordings](#rb-simulator-recordings)).
 
 `test_traffic`'s **Regressions** section holds the assertions that used to be
 `test_known_issue_*` markers and are now live. The comment on each records the
@@ -208,16 +208,12 @@ rb-esp), and takes 70 s because the simulator paces its output in real time.
 Every recording has new timestamps, which no test depends on. The header of
 each fixture names the simulator revision that wrote it.
 
-Defect pinned there:
+Defects found there, both fixed in 1.7.3:
 
-| `test_known_issue_*` | Defect | Fix |
-|---|---|---|
-| `altimeter_is_linear_in_pressure` (`test_slave`) | `Get_BMP280()` and `RB09_Slave_Loop()` compute altitude at 30 ft/hPa: 154 ft high at 3000 ft, 507 ft low at 10000 ft on a standard day. The recording's 908 hPa at QNH 1017 shows 3270 ft, ISA 3102 ft | the ISA pressure law in both |
-| `relative_altitude_moves_in_100_m_steps` (`test_traffic`) | `z / (100) * 3.28084` divides integers first: the FL difference moves in 328 ft steps and reads up to 3 FL short. The simulator's target 132 m above shows +3FL, not +4FL | `z * 3.28084 / 100` |
-
-Each was checked against a prototype fix in a scratch copy: it becomes a
-passing assertion, and the only other failures are the tests its comment names,
-which encode today's behaviour.
+| Now | Was |
+|---|---|
+| `test_rbsim_rb09_altimeter_follows_isa` (`test_slave`) | a straight 30 ft/hPa in `Get_BMP280()` and `RB09_Slave_Loop()`: the recording's 908 hPa at QNH 1017 showed 3270 ft, ISA 3102 ft. Both use `RB02_BarometerAltitude()` |
+| `test_relative_altitude_is_the_nearest_fl_at_every_height` (`test_traffic`) | `z / (100) * 3.28084` divided integers first: the FL moved in 328 ft steps, the simulator's target 132 m above showed +3FL, not +4FL. Both screens use `RB05_Traffic_RelativeFL()` |
 
 `test_rbsim_rb09_gps_from_usb_is_not_echoed_back` pins, without judging it,
 that the NMEA output does not pass on GPS that came in on USB.

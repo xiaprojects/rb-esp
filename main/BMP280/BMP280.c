@@ -116,15 +116,21 @@ void Get_BMP280(void)
   pressureCompensation(adc_p);
 
   // Altimeter is *100 feet
-  int32_t AltimeterNew = (((QNH * 100) - bmp280Pressure) * 30.0);
+  // 1.7.3 ISA pressure altitude, not a straight 30 ft/hPa: see RB02_PressureAltitude()
+  int32_t AltimeterNew = 0;
   // 1.1.6 Plausibility, not a ceiling: the old 12,000 ft upper bound raised the
   // INOP on a working sensor. Judge the pressure against the BMP280 range instead.
-  Operative_BMP280 = RB02_BarometerPlausible(bmp280Pressure, AltimeterNew);
-  // Polling is 1Hz = 0.01 Feet/Second
-  int32_t VariometerInstant = AltimeterNew - Altimeter;
-  // 1.0.9 Variometer is filterd
-  Variometer = (Variometer + VariometerInstant) / 2;
-  Altimeter = AltimeterNew;
+  Operative_BMP280 = RB02_BarometerAltitude(bmp280Pressure, QNH, &AltimeterNew);
+  // 1.7.3 An implausible sample raises the INOP and leaves the last altitude
+  // and the variometer alone, as on an RB-09, instead of a value out of range
+  if (Operative_BMP280 != 0)
+  {
+    // Polling is 1Hz = 0.01 Feet/Second
+    int32_t VariometerInstant = AltimeterNew - Altimeter;
+    // 1.0.9 Variometer is filterd
+    Variometer = (Variometer + VariometerInstant) / 2;
+    Altimeter = AltimeterNew;
+  }
 // 1.1.1
 #ifdef RB_ENABLE_CONSOLE_DEBUG
   printf("BMP280 ");
