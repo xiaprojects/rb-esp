@@ -52,7 +52,7 @@
 // ESP32-S3-Touch-AMOLED-1.75
 #ifdef RB_02_DISPLAY_TOUCH
 // TODO: we shall remove the compilation of the C file
-#include "FT5X06.h"
+#include "CST9217.h"
 #endif
 #endif
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_28
@@ -142,8 +142,9 @@ void DriverFactory_Init(void);
 void Driver_Init(void)
 {
     Flash_Searching();
-    BAT_Init();
     I2C_Init();
+    // 1.75 AMOLED: the battery is read from the AXP2101 over I2C
+    BAT_Init();
     DriverFactory_Init();
 #ifdef RB_DISPLAY_DEBUG
     i2c_scan();

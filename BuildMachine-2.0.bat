@@ -131,5 +131,21 @@ for %%P in (18 19 20) do (
   call :build TOUCH-30hz-USB-2.8 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app %%P
 )
 
+rem 1.75" AMOLED (RB_02_DISPLAY_17): QSPI panel with its own clock, so no pixel clock;
+rem built once into build\RB-<version>\. Touch only; one per touch variant above.
+echo [INFO] ===== Building for 1.75in AMOLED (no pixel clock) =====
+call :build DIAG-TOUCH-DEBUG-1.7 "main\RB\BuildMachine-Template-" "" app
+call :build TOUCH-30hz-BT-1.7 "main\RB\BuildMachine-Template-RB-07-" "RB-07-" app
+call :build TOUCH-30hz-USB-1.7 "main\RB\BuildMachine-Template-RB-07-" "RB-07-" app
+call :build TOUCH-30hz-TRAFFIC-WIRED-USB-1.7 "main\RB\BuildMachine-Template-RB-05-" "RB-05-" app
+call :build TOUCH-30hz-LIGHT-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
+call :build TOUCH-30hz-GPSDIAG-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
+call :build TOUCH-30hz-TRAFFICDIAG-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-05-" app
+call :build TOUCH-30hz-TRAFFIC-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-05-" app
+call :build TOUCH-30hz-EMS-USB-1.7 "main\RB\BuildMachine-Template-RB-04-" "RB-04-" app
+call :build TOUCH-30hz-GPS-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
+call :build TOUCH-30hz-USB-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
+call :build TOUCH-30hz-USB-1.7 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app
+
 echo All builds completed.
 exit /b 0

@@ -42,6 +42,13 @@
 #define I2C_Extern_SCL_IO                  10         /*!< GPIO number used for I2C master clock */
 #define I2C_Extern_SDA_IO                  11         /*!< GPIO number used for I2C master data  */
 
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+// Waveshare ESP32-S3-Touch-AMOLED-1.75: shared onboard bus (TCA9554, AXP2101, PCF85063, QMI8658, CST9217, ...).
+// GPIO7 is panel QSPI D3 on this board. 400 kHz suits the onboard devices; drop to 100 kHz if the -G variant
+// LC76G GNSS is used over I2C.
+#define I2C_Extern_SCL_IO            14        /*!< GPIO number used for I2C master clock */
+#define I2C_Extern_SDA_IO            15        /*!< GPIO number used for I2C master data  */
+
 #else
 #define I2C_Extern_SCL_IO            7         /*!< GPIO number used for I2C master clock */
 #define I2C_Extern_SDA_IO            15         /*!< GPIO number used for I2C master data  */

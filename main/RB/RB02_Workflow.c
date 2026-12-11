@@ -28,6 +28,7 @@
 */
 #include "RB02_Workflow.h"
 #include "lvgl.h"
+#include "RB02_Screen.h"
 #include "Buzzer.h"
 
 void RB02_Main()
@@ -45,7 +46,7 @@ lv_obj_t *RB02_Main_CreateLoadingSlider(lv_obj_t *parent)
     //
     lv_obj_t *loadingSlider = lv_slider_create(parent);
 
-    lv_obj_set_size(loadingSlider, 240, 15);
+    lv_obj_set_size(loadingSlider, RB_SCREEN_HALF_WIDTH, 15);
     lv_obj_set_style_radius(loadingSlider, 3, LV_PART_KNOB); // Adjust the value for more or less rounding
     lv_obj_set_style_bg_opa(loadingSlider, LV_OPA_TRANSP, LV_PART_KNOB);
     // lv_obj_set_style_pad_all(Backlight_slider, 0, LV_PART_KNOB);

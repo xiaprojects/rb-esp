@@ -1,5 +1,3 @@
-#pragma once
-
 /**
  * This file is part of RB.
  *
@@ -28,20 +26,23 @@
  * Dual licensing for commercial agreement is available
  *
 */
+#pragma once
 
-#include "../RB/RB02.h"
-#include "driver/spi_master.h"
+/*
+ * Touch for Waveshare ESP32-S3-Touch-AMOLED-1.75 (RB_02_DISPLAY_17): CST9217 @0x5A on the legacy
+ * I2C port I2C_MASTER_NUM. I2C_Init() must run before Touch_Init().
+ */
+
 #include "driver/gpio.h"
-#include "freertos/task.h"
-#include "esp_lcd_panel_ops.h"
-#include "esp_lcd_panel_rgb.h"
-#include "esp_err.h"
-#include "esp_log.h"
-#include "driver/ledc.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_touch/esp_lcd_touch.h"
+#include "esp_lcd_touch_cst9217/esp_lcd_touch_cst9217.h"
 
-#include "TCA9554PWR.h"
-#include "LVGL_Driver.h"
-#include "esp_lcd_sh8601/include/esp_lcd_sh8601.h"
+#include "I2C_Driver.h"
 
-void LCD_Init();
-extern esp_lcd_panel_handle_t panel_handle;
+#define I2C_Touch_INT_IO            11         /*!< CST9217 interrupt (TP_INT) */
+#define I2C_Touch_RST_IO            40         /*!< CST9217 reset (TP_RST), not shared with LCD reset (GPIO39) */
+
+extern esp_lcd_touch_handle_t tp;
+
+void Touch_Init(void);

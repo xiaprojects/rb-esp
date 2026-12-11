@@ -62,6 +62,7 @@
  * - ESP32-S3 2.8" Inch Round display 480x480 TOUCH
  * - https://www.waveshare.com/esp32-s3-touch-lcd-2.8c.htm
  */
+#include "RB02.h"
 #ifndef JOINED_DISCORD
 void DidYouJoinedDiscord()
 {
@@ -72,9 +73,9 @@ void DidYouJoinedDiscord()
   }
 }
 #endif
-#include "RB02.h"
 #include "RB02_GUIHelpers.h"
 #include "RB02_DriverFactory.h"
+#include "RB02_Screen.h"
 
 // Images pre-loaded
 #ifdef ENABLE_DEMO_SCREENS
@@ -4775,8 +4776,8 @@ void draw_arch(lv_obj_t *parent, const lv_img_dsc_t *t, uint16_t degreeStartSlid
     lv_obj_t *slice = lv_img_create(parent);
     lv_img_set_src(slice, t);
     lv_obj_set_size(slice, t->header.w, t->header.h);
-    lv_img_set_pivot(slice, 32, 240);
-    lv_obj_align(slice, LV_ALIGN_CENTER, 0, -120 - 96 - 16);
+    lv_img_set_pivot(slice, 32, RB_SCREEN_HALF_HEIGHT);
+    lv_obj_align(slice, LV_ALIGN_CENTER, 0, -RB_SCREEN_HALF_HEIGHT + 8); // 480: -120 - 96 - 16
     lv_img_set_angle(slice, degree * 10);
   }
 }
@@ -4938,13 +4939,13 @@ static void Onboard_create_Attitude(lv_obj_t *parent)
   lv_obj_add_event_cb(parent, speedBgClicked, LV_EVENT_CLICKED, NULL);
 
   lv_obj_t *att_img_top = Onboard_create_Base(parent, &att_circle_top_T);
-  lv_obj_set_pos(att_img_top, 0, -240 + att_circle_top_T.header.h / 2);
+  lv_obj_set_pos(att_img_top, 0, -RB_SCREEN_HALF_HEIGHT + att_circle_top_T.header.h / 2);
   // lv_obj_t *att_img_bottom=Onboard_create_Base(parent, &att_circle_top_B);
   // lv_obj_set_pos(att_img_bottom, 0,240-att_circle_top_B.header.h/2);
   lv_obj_t *att_img_tl = Onboard_create_Base(parent, &att_circle_top_TL);
-  lv_obj_set_pos(att_img_tl, -240 + att_circle_top_TL.header.w / 2, -240 + att_circle_top_TL.header.h / 2);
+  lv_obj_set_pos(att_img_tl, -RB_SCREEN_HALF_WIDTH + att_circle_top_TL.header.w / 2, -RB_SCREEN_HALF_HEIGHT + att_circle_top_TL.header.h / 2);
   lv_obj_t *att_img_tr = Onboard_create_Base(parent, &att_circle_top_TR);
-  lv_obj_set_pos(att_img_tr, 240 - att_circle_top_TR.header.w / 2, -240 + att_circle_top_TR.header.h / 2);
+  lv_obj_set_pos(att_img_tr, RB_SCREEN_HALF_WIDTH - att_circle_top_TR.header.w / 2, -RB_SCREEN_HALF_HEIGHT + att_circle_top_TR.header.h / 2);
 
   Screen_Attitude_Rounds[0] = att_img_top;
   // Screen_Attitude_Rounds[2]=att_img_bottom; // Fixed image does not need any rotation
@@ -4956,9 +4957,9 @@ static void Onboard_create_Attitude(lv_obj_t *parent)
   // RB_LV_Helper_CreateImageFromFile(parent,"S:/logo.bmp");
 
   Screen_Attitude_RollIndicator = Onboard_create_Base(parent, &att_tri);
-  lv_obj_set_pos(Screen_Attitude_RollIndicator, 0, -240 + att_tri.header.h / 2);
+  lv_obj_set_pos(Screen_Attitude_RollIndicator, 0, -RB_SCREEN_HALF_HEIGHT + att_tri.header.h / 2);
   // 1.1.18 Roadmap to new indicator
-  lv_img_set_pivot(Screen_Attitude_RollIndicator, att_tri.header.w / 2, 240);
+  lv_img_set_pivot(Screen_Attitude_RollIndicator, att_tri.header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
   // 1.1.1 Branding RB-02 on every screen
   if (true)
@@ -5287,7 +5288,7 @@ static void Onboard_create_VibrationTest(lv_obj_t *parent)
     {
       lv_obj_t *GMeterCircle = lv_obj_create(parent);
       lv_obj_set_scrollbar_mode(GMeterCircle, LV_SCROLLBAR_MODE_OFF);
-      lv_obj_set_size(GMeterCircle, 480 / 4 * i, 480 / 4 * i);
+      lv_obj_set_size(GMeterCircle, RB_SCREEN_WIDTH / 4 * i, RB_SCREEN_HEIGHT / 4 * i);
       lv_obj_align(GMeterCircle, LV_ALIGN_CENTER, 0, 0);
       lv_obj_set_style_bg_color(GMeterCircle, lv_color_black(), 0);
       lv_obj_set_style_radius(GMeterCircle, LV_RADIUS_CIRCLE, 0);
@@ -5514,7 +5515,7 @@ static void Onboard_create_GMeter(lv_obj_t *parent)
     {
       lv_obj_t *GMeterCircle = lv_obj_create(parent);
       lv_obj_set_scrollbar_mode(GMeterCircle, LV_SCROLLBAR_MODE_OFF);
-      lv_obj_set_size(GMeterCircle, 480 / 4 * i, 480 / 4 * i);
+      lv_obj_set_size(GMeterCircle, RB_SCREEN_WIDTH / 4 * i, RB_SCREEN_HEIGHT / 4 * i);
       lv_obj_align(GMeterCircle, LV_ALIGN_CENTER, 0, 0);
       lv_obj_set_style_bg_color(GMeterCircle, lv_color_black(), 0);
       lv_obj_set_style_radius(GMeterCircle, LV_RADIUS_CIRCLE, 0);

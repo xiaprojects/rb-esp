@@ -7,8 +7,11 @@
 #include "demos/lv_demos.h"
 
 #include "ST7701S.h"
+#include "RB02_Screen.h"
 #if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_2834
 #include "CST328.h"
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+#include "CST9217.h"
 #else
 #include "GT911.h"
 #endif
@@ -17,8 +20,8 @@
  * LVGL related parameters, can be adjusted by users
  *
  */
-#define LVGL_PORT_H_RES             (480)
-#define LVGL_PORT_V_RES             (480)
+#define LVGL_PORT_H_RES             (RB_SCREEN_WIDTH)
+#define LVGL_PORT_V_RES             (RB_SCREEN_HEIGHT)
 #define LVGL_PORT_TICK_PERIOD_MS    (2)
 
 
@@ -44,6 +47,19 @@
  *
  */
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+/*
+ * CO5300 QSPI AMOLED (ESP32-S3-Touch-AMOLED-1.75): the panel has its own frame memory, so no
+ * RGB frame buffers and no avoid-tearing mode. Partial mode with two DMA-capable stripe buffers;
+ * flush_callback starts the QSPI transfer and the panel IO transfer-done callback (CO5300_17.c)
+ * calls lv_disp_flush_ready(), so LVGL renders the next stripe while the previous is on the bus.
+ */
+#define LVGL_PORT_QSPI_PANEL            (1)
+#define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)
+#define LVGL_PORT_BUFFER_FALLBACK_CAPS  (MALLOC_CAP_SPIRAM)
+#define LVGL_PORT_BUFFER_HEIGHT         (40)    // must be even (CO5300 2-pixel area alignment)
+#else
+#define LVGL_PORT_QSPI_PANEL            (0)
 #define CONFIG_EXAMPLE_LVGL_PORT_BUF_PSRAM 1
 #define CONFIG_EXAMPLE_LVGL_PORT_BUF_INTERNAL 0
 
@@ -53,12 +69,13 @@
 #define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
 #endif
 #define LVGL_PORT_BUFFER_HEIGHT         (100)
+#endif /* RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17 */
 
 /**
  * Avoid tering related configurations, can be adjusted by users.
  *
  */
-#define LVGL_PORT_AVOID_TEAR_ENABLE     (1) // Set to 1 to enable
+#define LVGL_PORT_AVOID_TEAR_ENABLE     (!LVGL_PORT_QSPI_PANEL) // Set to 1 to enable (RGB panels only)
 #if LVGL_PORT_AVOID_TEAR_ENABLE
 /**
  * Set the avoid tearing mode:

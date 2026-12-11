@@ -39,6 +39,7 @@ idf_component_register(
                               "BMP280/BMP280.c"
                               "BME680/BME680.c"
                               "BAT_Driver/BAT_Driver.c"
+                              "AXP2101/AXP2101.c"
                               "sc16is750/sc16is750.c"
                               "MS4525DO/ms4525do_rb.c"
                               "RB/RB_License.c"

@@ -27,5 +27,6 @@
 
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // ESP32-S3-Touch-AMOLED-1.75
-#include "FT5X06.c"
+#include "esp_lcd_touch_cst9217/esp_lcd_touch_cst9217.c"
+#include "CST9217.c"
 #endif

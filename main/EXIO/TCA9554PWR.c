@@ -89,7 +89,22 @@ void TCA9554PWR_Init(uint8_t PinState)                  // Set the seven pins to
 
 esp_err_t EXIO_Init(void)
 {
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+    // AMOLED-1.75: P3-P6 are driven by the RTC, PWR, AXP2101 and QMI8658 interrupt outputs, so they must stay
+    // inputs. Latch P7 high (GPS released) in the output register before it becomes an output. No buzzer here.
+    Write_REG(TCA9554_Polarity_REG, 0x00);
+    Write_REG(TCA9554_OUTPUT_REG, 0xFF);
+    TCA9554PWR_Init(TCA9554_17_CONFIG);
+#else
     TCA9554PWR_Init(0x00);
     Buzzer_Off();
+#endif
     return ESP_OK;
 }
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+uint8_t EXIO_PowerButtonPressed(void)
+{
+    return Read_EXIO(TCA9554_17_PWR_BUTTON);
+}
+#endif

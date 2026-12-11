@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "RB02_GUIHelpers.h"
+#include "RB02_Screen.h"
 
 #ifdef RB_02_ENABLE_INTERNALMAP
 #include "images/GPSMapInternal.c"
@@ -263,8 +264,9 @@ void RB02_GPSMap_ReloadTiles(RB02_GpsMapStatus *gpsMapStatus, gps_t *gpsStatus, 
 #ifdef RB_02_ENABLE_EXTERNALMAP
     //
     char filename[41];
-    lv_coord_t SCREEN_WIDTH = lv_disp_get_hor_res(NULL);
-    lv_coord_t SCREEN_HEIGHT = lv_disp_get_ver_res(NULL);
+    // Tile grid is laid out on the 480 canvas: on 466 the integer division would give too few tiles
+    lv_coord_t SCREEN_WIDTH = LV_MAX(lv_disp_get_hor_res(NULL), RB_SCREEN_ASSET_SIZE);
+    lv_coord_t SCREEN_HEIGHT = LV_MAX(lv_disp_get_ver_res(NULL), RB_SCREEN_ASSET_SIZE);
     for (int y = 0; y < SCREEN_HEIGHT / gpsMapStatus->tileSizeHeight; y++)
     {
         for (int x = 0; x < SCREEN_WIDTH / gpsMapStatus->tileSizeWidth; x++)

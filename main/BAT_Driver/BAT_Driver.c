@@ -1,8 +1,46 @@
 #include "BAT_Driver.h"
-
-const static char *ADC_TAG = "ADC";
+#include "../RB/RB02_Defines.h"
 
 float BAT_analogVolts = 0;
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+// Waveshare AMOLED-1.75: GPIO4 is panel QSPI D0, so there is no battery ADC. The AXP2101 PMU on I2C
+// provides the battery voltage and owns the charger setup.
+#include "../AXP2101/AXP2101.h"
+
+#define BAT_AXP2101_INIT_ATTEMPTS 5
+
+static bool BAT_AXP2101_Ready = false;
+static uint8_t BAT_AXP2101_Attempts = 0;
+
+static void BAT_AXP2101_TryInit(void)
+{
+    if (BAT_AXP2101_Ready || BAT_AXP2101_Attempts >= BAT_AXP2101_INIT_ATTEMPTS)
+    {
+        return;
+    }
+    BAT_AXP2101_Attempts++;
+    BAT_AXP2101_Ready = (AXP2101_Init() == ESP_OK);
+}
+
+void BAT_Init(void)
+{
+    BAT_AXP2101_TryInit();
+}
+
+float BAT_Get_Volts(void)
+{
+    // main.c may call BAT_Init() before I2C_Init(): retry a few times once the bus is up
+    BAT_AXP2101_TryInit();
+    if (BAT_AXP2101_Ready)
+    {
+        BAT_analogVolts = (float)AXP2101_GetBattVoltage_mV() / 1000.0f;
+    }
+    return BAT_analogVolts;
+}
+
+#else
+const static char *ADC_TAG = "ADC";
 
 /*---------------------------------------------------------------
         ADC Calibration  
@@ -115,3 +153,4 @@ float BAT_Get_Volts(void)
     }
     return BAT_analogVolts;
 }
+#endif // RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17

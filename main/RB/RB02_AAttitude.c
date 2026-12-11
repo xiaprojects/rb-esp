@@ -30,6 +30,7 @@
 
 #ifdef RB_ENABLE_AAT
 #include "RB02_GUIHelpers.h"
+#include "RB02_Screen.h"
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
@@ -1040,8 +1041,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopLine)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopLine)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
         lv_img_set_angle(backgroundImage, -15 * 10.0);
     }
@@ -1057,8 +1058,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopLine)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopLine)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
         lv_img_set_angle(backgroundImage, -30 * 10.0);
     }
@@ -1074,8 +1075,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopLine)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopLine)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
         lv_img_set_angle(backgroundImage, 15 * 10.0);
     }
@@ -1091,8 +1092,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopLine)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopLine)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopLine)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
         lv_img_set_angle(backgroundImage, 30 * 10.0);
     }
@@ -1108,8 +1109,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopTriangle)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopTriangle)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopTriangle)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopTriangle)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
     }
 
     if (aaStatus->lv_parent != NULL)
@@ -1123,8 +1124,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopTriangle)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopTriangle)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopTriangle)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopTriangle)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
         lv_img_set_angle(backgroundImage, 45 * 10.0);
     }
@@ -1140,8 +1141,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopTriangle)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopTriangle)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopTriangle)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopTriangle)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
         lv_img_set_angle(backgroundImage, -45 * 10.0);
     }
@@ -1157,8 +1158,8 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(aaStatus->lv_parent, LV_SCROLLBAR_MODE_OFF);
         lv_obj_clear_flag(aaStatus->lv_parent, LV_OBJ_FLAG_SCROLLABLE);
 
-        lv_obj_set_pos(backgroundImage, 0, -240 + (&AAttitudeTopIndicator)->header.h / 2);
-        lv_img_set_pivot(backgroundImage, (&AAttitudeTopIndicator)->header.w / 2, 240);
+        lv_obj_set_pos(backgroundImage, 0, -RB_SCREEN_HALF_HEIGHT + (&AAttitudeTopIndicator)->header.h / 2);
+        lv_img_set_pivot(backgroundImage, (&AAttitudeTopIndicator)->header.w / 2, RB_SCREEN_HALF_HEIGHT);
 
         aaStatus->lv_roll = backgroundImage;
     }
@@ -1170,7 +1171,7 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         lv_obj_set_scrollbar_mode(_screenBall, LV_SCROLLBAR_MODE_OFF);
         lv_obj_set_size(_screenBall, Screen_TurnSlip_Obj_Ball_Size, Screen_TurnSlip_Obj_Ball_Size);
 
-        lv_obj_align(_screenBall, LV_ALIGN_CENTER, 0, 240 - Screen_TurnSlip_Obj_Ball_Size / 2);
+        lv_obj_align(_screenBall, LV_ALIGN_CENTER, 0, RB_SCREEN_HALF_HEIGHT - Screen_TurnSlip_Obj_Ball_Size / 2);
         lv_obj_set_style_bg_color(_screenBall, lv_color_white(), 0);
         lv_obj_set_style_border_color(_screenBall, lv_color_black(), 0);
         lv_obj_set_style_radius(_screenBall, LV_RADIUS_CIRCLE, 0);

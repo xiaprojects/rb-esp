@@ -12,9 +12,16 @@
 
 #include "EXIO/TCA9554PWR.h"        
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+// AMOLED-1.75: SDMMC 1-bit. GPIO42 is audio MCLK on this board. D3/CS is GPIO41 (direct), unused in 1-bit mode.
+#define CONFIG_EXAMPLE_PIN_CLK  2
+#define CONFIG_EXAMPLE_PIN_CMD  1
+#define CONFIG_EXAMPLE_PIN_D0   3
+#else
 #define CONFIG_EXAMPLE_PIN_CLK  2
 #define CONFIG_EXAMPLE_PIN_CMD  1
 #define CONFIG_EXAMPLE_PIN_D0   42
+#endif
 #define CONFIG_EXAMPLE_PIN_D1   -1
 #define CONFIG_EXAMPLE_PIN_D2   -1
 #define CONFIG_EXAMPLE_PIN_D3   -1  // Using EXIO

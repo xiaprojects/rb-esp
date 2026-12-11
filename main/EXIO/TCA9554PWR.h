@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include "driver/i2c.h"
+#include "../RB/RB02_Defines.h"
 
 #include "Buzzer.h"
 
@@ -16,7 +17,11 @@
 #define TCA9554_EXIO8 0x08
 
 #define I2C_MASTER_SDA_IO           15     
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+#define I2C_MASTER_SCL_IO           14                      // AMOLED-1.75: GPIO7 is panel QSPI D3
+#else
 #define I2C_MASTER_SCL_IO           7  
+#endif
 #define I2C_MASTER_NUM              0                       // Specify the I2C bus port to use. ESP32 chips typically have two I2C bus ports: I2C_NUM_0 and I2C_NUM_1
 #define I2C_MASTER_FREQ_HZ          400000                  // I2C master clock frequency, set to 400KHz 
 #define I2C_MASTER_TIMEOUT_MS       1000
@@ -50,3 +55,16 @@ void Set_Toggle(uint8_t Pin);                               // Flip the level of
 void TCA9554PWR_Init(uint8_t PinState);                     // Set the seven pins to PinState state, for example :PinState=0x23, 0010 0011 State (the highest bit is not used) (Output mode or input mode) 0= Output mode 1= Input mode. The default value is output mode
 
 esp_err_t EXIO_Init(void);
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+// Waveshare ESP32-S3-Touch-AMOLED-1.75 expander roles. Driver numbering: TCA9554_EXIOn = register bit n-1 = port Pn-1.
+// P0-P2 (EXIO1-3) are free test points.
+#define TCA9554_17_RTC_INT          TCA9554_EXIO4           // P3, input: PCF85063 INT
+#define TCA9554_17_PWR_BUTTON       TCA9554_EXIO5           // P4, input: SYS_OUT, high while the PWR button is pressed
+#define TCA9554_17_AXP_IRQ          TCA9554_EXIO6           // P5, input: AXP2101 IRQ
+#define TCA9554_17_QMI_INT1         TCA9554_EXIO7           // P6, input: QMI8658 INT1
+#define TCA9554_17_GPS_RST          TCA9554_EXIO8           // P7, output: LC76G reset on -G, held high (released)
+#define TCA9554_17_CONFIG           0x7F                    // Config register, bit = 1 is input: P0-P6 inputs, P7 output
+
+uint8_t EXIO_PowerButtonPressed(void);                      // 1 while the PWR button is pressed (P4)
+#endif

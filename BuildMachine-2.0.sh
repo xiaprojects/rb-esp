@@ -199,6 +199,24 @@ for P in $PIXEL_CLOCKS; do
   build TOUCH-30hz-USB-2.8 "${T}RB-09-" "RB-09-" app "$P"
 done
 
+# 1.75" AMOLED (RB_02_DISPLAY_17, Waveshare ESP32-S3-Touch-AMOLED-1.75): a
+# QSPI panel with its own clock, so EXAMPLE_LCD_PIXEL_CLOCK_MHZ does not apply.
+# Built once, outside the pixel clock folders: build/RB-<version>/*-1.7.bin.
+# Touch only; one per touch variant above.
+echo "[INFO] ===== Building for 1.75\" AMOLED (no pixel clock) ====="
+build DIAG-TOUCH-DEBUG-1.7 "$T" "" app
+build TOUCH-30hz-BT-1.7 "${T}RB-07-" "RB-07-" app
+build TOUCH-30hz-USB-1.7 "${T}RB-07-" "RB-07-" app
+build TOUCH-30hz-TRAFFIC-WIRED-USB-1.7 "${T}RB-05-" "RB-05-" app
+build TOUCH-30hz-LIGHT-1.7 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-GPSDIAG-1.7 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-TRAFFICDIAG-1.7 "${T}RB-02-" "RB-05-" app
+build TOUCH-30hz-TRAFFIC-1.7 "${T}RB-02-" "RB-05-" app
+build TOUCH-30hz-EMS-USB-1.7 "${T}RB-04-" "RB-04-" app
+build TOUCH-30hz-GPS-1.7 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-USB-1.7 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-USB-1.7 "${T}RB-09-" "RB-09-" app
+
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "[ERROR] ${#FAILED[@]} build(s) failed:"
   printf '  %s\n' "${FAILED[@]}"
