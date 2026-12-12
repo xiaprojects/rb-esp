@@ -65,6 +65,15 @@
 #error You must define the display size
 #endif
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4: Waveshare's examples draw this panel rotated by 180 degrees. 1 = flip the ST7701 scan
+// direction and mirror the GT911 to match (no CPU cost), 0 = native scan direction. A template may override it.
+#ifndef RB_40_PANEL_ROTATE_180
+#define RB_40_PANEL_ROTATE_180 0
+#endif
+#define RB_02_DISPLAY_IS_SQUARE 1
+#endif
+
 #ifndef RB_PRODUCT_LINE
 #error You must define the product line
 #endif

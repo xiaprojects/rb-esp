@@ -64,6 +64,8 @@
  *
  */
 #include "QMI8658.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lvgl.h"
 #include "madgwick.h"
 #include "nvs.h"
@@ -97,6 +99,10 @@ uint16_t lv_atan2(int x, int y);
 #define DT 0.1 // Time step HZ
 
 uint8_t Device_addr; // default for SD0/SA0 low, 0x6A if high
+// 0 when the IMU did not answer at init (e.g. the ESP32-S3-Touch-LCD-4 has the footprint but no part):
+// every access is skipped, the gyro stays at 0 and rb_check_attitude_inop() flags the attitude INOP
+static uint8_t QMI8658_Present = 0;
+#define QMI8658_CTRL9_MAX_POLLS 100
 // 1.7.0 Aerobatic grade
 acc_scale_t acc_scale = ACC_RANGE_8G;
 gyro_scale_t gyro_scale = GYR_RANGE_128DPS;
@@ -117,6 +123,8 @@ void PanelAlignmentMatrixApply(IMUdata aS, IMUdata *aB_out, IMUdata ref);
 
 void gyroHardwareCalibrationToZero()
 {
+    if (!QMI8658_Present)
+        return;
     uint8_t prev_ctrl7 = QMI8658_receive(QMI8658_CTRL7);
 #ifdef RB_ENABLE_CONSOLE_DEBUG
     printf("Gyro Calibration to Zero... %02X\n", prev_ctrl7);
@@ -128,6 +136,8 @@ void gyroHardwareCalibrationToZero()
 
 void gyroHardwareSetCalibration(float x, float y, float z)
 {
+    if (!QMI8658_Present)
+        return;
     /* Save previous CTRL7, clear it to allow calibration writes */
     uint8_t prev_ctrl7 = QMI8658_receive(QMI8658_CTRL7);
 #ifdef RB_ENABLE_CONSOLE_DEBUG
@@ -186,7 +196,11 @@ void QMI8658_Init(void)
 {
     uint8_t buf[1];
     Device_addr = QMI8658_L_SLAVE_ADDRESS;
-    I2C_Read(Device_addr, QMI8658_REVISION_ID, buf, 1);
+    QMI8658_Present = (I2C_Read(Device_addr, QMI8658_REVISION_ID, buf, 1) == ESP_OK);
+    if (!QMI8658_Present)
+    {
+        printf("QMI8658 not found at 0x%02X: attitude unavailable\n", Device_addr);
+    }
     //printf("QMI8658 Device ID: %x\r\n", buf[0]); // Get chip id
     setState(sensor_running);
 
@@ -303,6 +317,8 @@ void QMI8658_Init(void)
 }
 void QMI8658_Loop(void)
 {
+    if (!QMI8658_Present)
+        return;
     getAccelerometer();
     getGyroscope();
     getAttitude();
@@ -326,8 +342,9 @@ void QMI8658_transmit(uint8_t addr, uint8_t data)
  */
 uint8_t QMI8658_receive(uint8_t addr)
 {
-    uint8_t retval;
-    I2C_Read(Device_addr, addr, &retval, 1);
+    uint8_t retval = 0;
+    if (I2C_Read(Device_addr, addr, &retval, 1) != ESP_OK)
+        return 0;
     return retval;
 }
 
@@ -340,9 +357,14 @@ void QMI8658_CTRL9_Write(uint8_t command)
     // transmit command
     QMI8658_transmit(QMI8658_CTRL9, command);
 
-    // wait for command to be done
-    while (((QMI8658_receive(QMI8658_STATUSINT)) & 0x80) == 0x00)
-        ;
+    // wait for command to be done, bounded: a sensor that stops answering must not hold the I2C bus forever
+    for (int poll = 0; poll < QMI8658_CTRL9_MAX_POLLS; poll++)
+    {
+        if ((QMI8658_receive(QMI8658_STATUSINT) & 0x80) != 0x00)
+            return;
+        vTaskDelay(1); // at least one tick, also when CONFIG_FREERTOS_HZ < 1000
+    }
+    printf("QMI8658 CTRL9 command 0x%02X: no ack\n", command);
 }
 
 /**

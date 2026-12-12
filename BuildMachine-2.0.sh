@@ -197,6 +197,17 @@ for P in $PIXEL_CLOCKS; do
 
   build TOUCH-30hz-USB-2.1 "${T}RB-09-" "RB-09-" app "$P"
   build TOUCH-30hz-USB-2.8 "${T}RB-09-" "RB-09-" app "$P"
+
+  # 4" ESP32-S3-Touch-LCD-4 (RB_02_DISPLAY_40): RGB panel, so it follows the pixel clock.
+  # Touch only, and no UART templates: GPIO43/44 go to the RS485 transceiver on this board.
+  build DIAG-TOUCH-DEBUG-4.0 "${T}" "" app "$P"
+  build TOUCH-30hz-USB-4.0 "${T}RB-07-" "RB-07-" app "$P"
+  build TOUCH-30hz-TRAFFIC-WIRED-USB-4.0 "${T}RB-05-" "RB-05-" app "$P"
+  build TOUCH-30hz-TRAFFICDIAG-4.0 "${T}RB-02-" "RB-05-" app "$P"
+  build TOUCH-30hz-TRAFFIC-4.0 "${T}RB-02-" "RB-05-" app "$P"
+  build TOUCH-30hz-EMS-USB-4.0 "${T}RB-04-" "RB-04-" app "$P"
+  build TOUCH-30hz-USB-4.0 "${T}RB-02-" "RB-02-" app "$P"
+  build TOUCH-30hz-USB-4.0 "${T}RB-09-" "RB-09-" app "$P"
 done
 
 # 1.75" AMOLED (RB_02_DISPLAY_17, Waveshare ESP32-S3-Touch-AMOLED-1.75): a

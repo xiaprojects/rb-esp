@@ -375,6 +375,19 @@ void test_barometer_altitude_has_no_12000_ft_ceiling(void)
     TEST_ASSERT_INT32_WITHIN(1000, 3005274, altimeter);
 }
 
+void test_ch32_battery_volts_scale(void)
+{
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.0f, RB02_CH32BatteryVolts(0));
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 9.9f, RB02_CH32BatteryVolts(1023));
+    // A 3.7 V cell reads 3.7 / 3 = 1.233 V at the ADC, raw 382
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 3.70f, RB02_CH32BatteryVolts(382));
+}
+
+void test_ch32_battery_volts_clamps_out_of_range_raw(void)
+{
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 9.9f, RB02_CH32BatteryVolts(0xFFFF));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -417,5 +430,7 @@ int main(void)
     RUN_TEST(test_pressure_altitude_rejects_non_positive_inputs);
     RUN_TEST(test_barometer_altitude_rejects_implausible_samples);
     RUN_TEST(test_barometer_altitude_has_no_12000_ft_ceiling);
+    RUN_TEST(test_ch32_battery_volts_scale);
+    RUN_TEST(test_ch32_battery_volts_clamps_out_of_range_raw);
     return UNITY_END();
 }

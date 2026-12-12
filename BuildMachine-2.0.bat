@@ -129,6 +129,17 @@ for %%P in (18 19 20) do (
 
   call :build TOUCH-30hz-USB-2.1 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app %%P
   call :build TOUCH-30hz-USB-2.8 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app %%P
+
+  rem 4in ESP32-S3-Touch-LCD-4 (RB_02_DISPLAY_40): RGB panel, so it follows the pixel clock.
+  rem Touch only, and no UART templates: GPIO43/44 go to the RS485 transceiver on this board.
+  call :build DIAG-TOUCH-DEBUG-4.0 "main\RB\BuildMachine-Template-" "" app %%P
+  call :build TOUCH-30hz-USB-4.0 "main\RB\BuildMachine-Template-RB-07-" "RB-07-" app %%P
+  call :build TOUCH-30hz-TRAFFIC-WIRED-USB-4.0 "main\RB\BuildMachine-Template-RB-05-" "RB-05-" app %%P
+  call :build TOUCH-30hz-TRAFFICDIAG-4.0 "main\RB\BuildMachine-Template-RB-02-" "RB-05-" app %%P
+  call :build TOUCH-30hz-TRAFFIC-4.0 "main\RB\BuildMachine-Template-RB-02-" "RB-05-" app %%P
+  call :build TOUCH-30hz-EMS-USB-4.0 "main\RB\BuildMachine-Template-RB-04-" "RB-04-" app %%P
+  call :build TOUCH-30hz-USB-4.0 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
+  call :build TOUCH-30hz-USB-4.0 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app %%P
 )
 
 rem 1.75" AMOLED (RB_02_DISPLAY_17): QSPI panel with its own clock, so no pixel clock;

@@ -66,6 +66,12 @@
 // ESP32-S3-2.1C
 #include "CST820.h"
 #endif
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4
+#ifdef RB_02_DISPLAY_TOUCH
+#include "GT911.h"
+#endif
+#endif
 #include "SD_MMC.h"
 #include "LVGL_Driver.h"
 #include "lvgl.h"
@@ -143,6 +149,10 @@ void Driver_Init(void)
 {
     Flash_Searching();
     I2C_Init();
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+    // LCD-4: the CH32V003 owns the power rail and every reset: bring it up before any other I2C device
+    EXIO_Init();
+#endif
     // 1.75 AMOLED: the battery is read from the AXP2101 over I2C
     BAT_Init();
     DriverFactory_Init();
@@ -156,7 +166,9 @@ void Driver_Init(void)
 #else
 
 #endif
+#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40
     EXIO_Init(); // Example Initialize EXIO
+#endif
 /*
     // Keep the LCD under reset after Expander has being init
     vTaskDelay(pdMS_TO_TICKS(100));

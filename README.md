@@ -76,6 +76,7 @@ Anyway if you are brave enough and you are well trained, you can built it yourse
 - Supported Display Devices are 2.8 and 2.1 Touch or not touch:
 - https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-2.8C
 - https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-2.1
+- 4" square, touch only, USB/Bluetooth inputs (its UART pins are RS485): https://www.waveshare.com/product/esp32-s3-touch-lcd-4.htm
 - Barometer Device: BMP280 or similar
 - Flashing tool: https://www.waveshare.com/wiki/Flash_Firmware_Flashing_and_Erasing
 - Case: you can find the STL on wiki

@@ -69,6 +69,8 @@ extern SemaphoreHandle_t sem_gui_ready;
 #include "ST7789.h"
 #endif
 #if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4
+#include "ST7701S_40.h"
 #endif
 
 

@@ -245,3 +245,10 @@ uint8_t RB02_BarometerAltitude(float pressurePa, float qnhHpa, int32_t *altimete
     *altimeter = altitudeHundredthsFeet;
     return 1;
 }
+
+float RB02_CH32BatteryVolts(uint16_t raw)
+{
+    if (raw > RB02_CH32_ADC_MAX)
+        raw = RB02_CH32_ADC_MAX;
+    return (float)raw * RB02_CH32_ADC_REF_VOLTS / (float)RB02_CH32_ADC_MAX * RB02_CH32_BATTERY_DIVIDER;
+}

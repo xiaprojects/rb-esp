@@ -39,6 +39,41 @@ float BAT_Get_Volts(void)
     return BAT_analogVolts;
 }
 
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+// Waveshare ESP32-S3-Touch-LCD-4: GPIO4 is the microSD D0, the battery is read by the CH32V003 ADC over I2C.
+#include "../EXIO/TCA9554PWR.h"
+#include "../RB/RB02_GUIHelpers.h"
+
+#define BAT_CH32_SAMPLES 8
+
+void BAT_Init(void)
+{
+}
+
+float BAT_Get_Volts(void)
+{
+    uint32_t total = 0;
+    uint8_t samples = 0;
+    if (!CH32_IsReady())
+    {
+        return BAT_analogVolts;
+    }
+    for (uint8_t i = 0; i < BAT_CH32_SAMPLES; i++)
+    {
+        uint16_t raw = 0;
+        if (CH32_ReadADC(&raw) == ESP_OK)
+        {
+            total += raw;
+            samples++;
+        }
+    }
+    if (samples > 0)
+    {
+        BAT_analogVolts = RB02_CH32BatteryVolts((uint16_t)((total + samples / 2) / samples));
+    }
+    return BAT_analogVolts;
+}
+
 #else
 const static char *ADC_TAG = "ADC";
 

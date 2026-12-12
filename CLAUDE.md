@@ -45,7 +45,7 @@ defines `JOINED_DISCORD` directly. Do not remove the guard, and do not edit it o
 ## Build (firmware)
 
 There is no single build. `main/RB/BuildMachine.h` selects the product, display and feature
-set, and 39 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
+set, and 60 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
 The Windows `BuildMachine*.bat` scripts loop over them; the Linux equivalent for one variant:
 
 ```sh
@@ -61,7 +61,7 @@ and `RB02.c` uses it in string concatenation (`"Version " RB_VERSION`), so it mu
 string literal or compilation fails.
 
 Template names read `BuildMachine-Template-RB-<line>-<TOUCH|NONTOUCH>-30hz-<features>-<display>.h`,
-e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8. Feature tokens include
+e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8 / 4.0. Feature tokens include
 `GPS`, `MAP`, `EMS`, `TRAFFIC`, `USB`, `BT`, `AAT`, `SPD`, `TRK`, `TRN`, `ALD`, `GMT`,
 `LIGHT`, and `*DIAG` / `DEBUG` for diagnostic builds.
 
@@ -132,6 +132,12 @@ text from another file — LVGL image data (`main/RB/images/*.c`), per-display L
 - `static` helpers in those files are not linkable from elsewhere (e.g.
   `parse_int_token()` in `RB04_NMEA_Parser.c`, the only correct numeric parser in the tree).
 - A host test for such a file must compile it together with its includer.
+
+**`RB_02_DISPLAY_40` (Waveshare ESP32-S3-Touch-LCD-4)** has no TCA9554: a CH32V003 at 0x24
+(`main/EXIO/CH32V003.c`, built from `TCA9554PWR.c`) owns the power rail, LCD/touch resets, buzzer,
+backlight PWM and battery ADC. Never call `Set_EXIO()` on it. GPIO43/44 are RS485 there, so its
+templates have no `RB_ENABLE_UART`. It has **no QMI8658** (footprint only): `QMI8658.c` detects that at
+init and skips the IMU, and its backlight PWM is active low.
 
 **Feature flags are the architecture.** `main/RB/BuildMachine.h` sets a handful of flags;
 `main/RB/RB02_Defines.h` derives dozens more from them (`#include "BuildMachine.h"` at the

@@ -191,6 +191,10 @@ static esp_err_t touch_gt911_reset(esp_lcd_touch_handle_t tp)
 {
     assert(tp != NULL);
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+    // LCD-4: CH32_Init() already reset the GT911 at power-up and Touch_Init() probed the address it latched.
+    // A second reset here was measured to move it from 0x5D to 0x14, after the probe: every read then failed.
+#else
     gpio_set_direction(I2C_Touch_INT_IO, GPIO_MODE_OUTPUT);
     gpio_set_level(I2C_Touch_INT_IO, false);
     vTaskDelay(pdMS_TO_TICKS(150));
@@ -201,6 +205,7 @@ static esp_err_t touch_gt911_reset(esp_lcd_touch_handle_t tp)
     vTaskDelay(pdMS_TO_TICKS(50));
     gpio_set_level(I2C_Touch_INT_IO, true);
     gpio_set_direction(I2C_Touch_INT_IO, GPIO_MODE_INPUT);
+#endif
                        
 
     return ESP_OK;
@@ -241,12 +246,32 @@ static esp_err_t touch_gt911_i2c_write(esp_lcd_touch_handle_t tp, uint16_t reg, 
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 esp_lcd_touch_handle_t tp = NULL;
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+// The GT911 address depends on INT at reset: CH32_Init() selects 0x5D, but accept 0x14 like the Waveshare examples
+static bool touch_gt911_probe(uint8_t address)
+{
+    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
+    i2c_master_start(cmd);
+    i2c_master_write_byte(cmd, (address << 1) | I2C_MASTER_WRITE, true);
+    i2c_master_stop(cmd);
+    esp_err_t ret = i2c_master_cmd_begin(I2C_MASTER_NUM, cmd, pdMS_TO_TICKS(50));
+    i2c_cmd_link_delete(cmd);
+    return ret == ESP_OK;
+}
+#endif
 void Touch_Init(void)
 {
     
 /********************* Touch *********************/
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
     esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+    if (!touch_gt911_probe(ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS) && touch_gt911_probe(ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_ALT))
+    {
+        tp_io_config.dev_addr = ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_ALT;
+    }
+    ESP_LOGI(TAG, "GT911 at 0x%02X", (unsigned)tp_io_config.dev_addr);
+#endif
     ESP_LOGI(TAG, "Initialize touch IO (I2C)");
     /* Touch IO handle */
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c((esp_lcd_i2c_bus_handle_t)I2C_MASTER_NUM, &tp_io_config, &tp_io_handle));
@@ -257,8 +282,14 @@ void Touch_Init(void)
         .int_gpio_num = I2C_Touch_INT_IO,
         .flags = {
             .swap_xy = 0,
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40 && RB_40_PANEL_ROTATE_180
+            // The panel scan is flipped in the ST7701: mirror the touch to match
+            .mirror_x = 1,
+            .mirror_y = 1,
+#else
             .mirror_x = 0,
             .mirror_y = 0,
+#endif
         },
     };
     /* Initialize touch */

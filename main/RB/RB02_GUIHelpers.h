@@ -76,3 +76,10 @@ uint8_t RB02_BarometerAltitude(float pressurePa, float qnhHpa, int32_t *altimete
 #define RB02_TURN_STANDARD_RATE_ANGLE 188
 #define RB02_TURN_PEG_DPS (2 * RB02_TURN_STANDARD_RATE_DPS)
 int16_t RB02_TurnCoordinatorAngle(float turnRateDps);
+// Battery of the ESP32-S3-Touch-LCD-4, read by its CH32V003 helper: a 10 bit
+// ADC on a 3.3 V reference behind a 1:3 divider (Waveshare WS_CH32_IO). Volts;
+// a raw value above 1023 is clamped.
+#define RB02_CH32_ADC_MAX 1023
+#define RB02_CH32_ADC_REF_VOLTS 3.3f
+#define RB02_CH32_BATTERY_DIVIDER 3.0f
+float RB02_CH32BatteryVolts(uint16_t raw);

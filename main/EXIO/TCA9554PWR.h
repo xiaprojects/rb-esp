@@ -56,6 +56,12 @@ void TCA9554PWR_Init(uint8_t PinState);                     // Set the seven pin
 
 esp_err_t EXIO_Init(void);
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4: no TCA9554, a CH32V003 helper at 0x24 with its own pin roles. EXIO_Init() brings it up;
+// Set_EXIO() must not be used on this board, call the CH32_* functions instead.
+#include "CH32V003.h"
+#endif
+
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // Waveshare ESP32-S3-Touch-AMOLED-1.75 expander roles. Driver numbering: TCA9554_EXIOn = register bit n-1 = port Pn-1.
 // P0-P2 (EXIO1-3) are free test points.

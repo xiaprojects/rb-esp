@@ -17,6 +17,11 @@
 #define CONFIG_EXAMPLE_PIN_CLK  2
 #define CONFIG_EXAMPLE_PIN_CMD  1
 #define CONFIG_EXAMPLE_PIN_D0   3
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4: 1-bit SDMMC; CLK/CMD are shared with the panel init SPI, released after LCD_Init()
+#define CONFIG_EXAMPLE_PIN_CLK  2
+#define CONFIG_EXAMPLE_PIN_CMD  1
+#define CONFIG_EXAMPLE_PIN_D0   4
 #else
 #define CONFIG_EXAMPLE_PIN_CLK  2
 #define CONFIG_EXAMPLE_PIN_CMD  1

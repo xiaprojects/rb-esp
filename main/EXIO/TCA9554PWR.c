@@ -95,12 +95,19 @@ esp_err_t EXIO_Init(void)
     Write_REG(TCA9554_Polarity_REG, 0x00);
     Write_REG(TCA9554_OUTPUT_REG, 0xFF);
     TCA9554PWR_Init(TCA9554_17_CONFIG);
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+    // ESP32-S3-Touch-LCD-4: power rail on, panel and touch out of reset, buzzer off
+    return CH32_Init();
 #else
     TCA9554PWR_Init(0x00);
     Buzzer_Off();
 #endif
     return ESP_OK;
 }
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+#include "CH32V003.c"
+#endif
 
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 uint8_t EXIO_PowerButtonPressed(void)

@@ -61,8 +61,15 @@ esp_err_t esp_lcd_touch_new_i2c_gt911(const esp_lcd_panel_io_handle_t io, const 
 
     
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4: TP_INT and TP_RST are on the CH32V003 (EXIO2, EXIO1), not on the ESP32: the touch is polled
+#define I2C_Touch_INT_IO            -1
+#define I2C_Touch_RST_IO            -1
+#define ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_ALT (0x14)
+#else
 #define I2C_Touch_INT_IO            16         /*!< GPIO number used for I2C master data  */
 #define I2C_Touch_RST_IO            -1         /*!< GPIO number used for I2C master clock */
+#endif
 
 extern esp_lcd_touch_handle_t tp;
 

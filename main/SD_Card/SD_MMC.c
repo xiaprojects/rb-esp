@@ -8,9 +8,10 @@ static const char *SD_TAG = "SD";
 uint32_t Flash_Size = 0;
 extern uint32_t SDCard_Size;
 // AMOLED-1.75: EXIO4 (P3) is RTC_INT and SD D3 is GPIO41, not used in 1-bit mode: do not touch the expander.
+// LCD-4: there is no TCA9554 and D3 is not wired (1-bit slot).
 esp_err_t SD_Card_D3_EN(void)
 {
-#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_17
+#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_17 && RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40
     Set_EXIO(TCA9554_EXIO4,true);
     vTaskDelay(pdMS_TO_TICKS(10));
 #endif
@@ -18,7 +19,7 @@ esp_err_t SD_Card_D3_EN(void)
 }
 esp_err_t SD_Card_D3_Dis(void)
 {
-#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_17
+#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_17 && RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40
     Set_EXIO(TCA9554_EXIO4,false);
     vTaskDelay(pdMS_TO_TICKS(10));
 #endif

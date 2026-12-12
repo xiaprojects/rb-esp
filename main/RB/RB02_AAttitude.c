@@ -206,13 +206,14 @@ int8_t RB02_AdvancedAttitude_SkyMatrixAlign(RB02_AdvancedAttitude_Status *aaStat
 
                 int16_t tileX = -SCREEN_WIDTH / 2 + ((SCREEN_WIDTH / RB_AAT_SKY_TILES) * x + (SCREEN_WIDTH / RB_AAT_SKY_TILES / 2.0));
                 int16_t tileY = -SCREEN_HEIGHT / 2 + ((SCREEN_HEIGHT / RB_AAT_SKY_TILES) * y + (SCREEN_HEIGHT / RB_AAT_SKY_TILES / 2.0));
-
+#ifndef RB_02_DISPLAY_IS_SQUARE
+                // Round panels: skip the tiles outside the visible circle
                 int32_t hypothenus = tileX * tileX + tileY * tileY;
                 if (hypothenus > (SCREEN_WIDTH / 2) * (SCREEN_WIDTH / 2) + 4000 || tileY > 170)
                 {
                     continue;
                 }
-
+#endif
                 lv_obj_t *skyTile = lv_obj_create(aaStatus->lv_parent);
                 lv_obj_clear_flag( skyTile, LV_OBJ_FLAG_CLICKABLE);
                 lv_obj_set_scrollbar_mode(skyTile, LV_SCROLLBAR_MODE_OFF);
@@ -293,13 +294,57 @@ void RB02_AdvancedAttitude_RollPitchAlign(RB02_AdvancedAttitude_Status *aaStatus
     lv_img_set_angle(aaStatus->lv_roll, -displayRoll * 10.0);
 }
 */
+#ifdef RB_02_DISPLAY_IS_SQUARE
+// Square panel: the speed (left) and altitude (right) arcs become columns against the vertical borders.
+// Left arc 225..309 and right arc 135..51 are both centred on the horizontal (270 / 90 degrees), which is not
+// on the 6 degree grid: y is the exact offset from the centre at a fixed pitch per RB_AAT_ARC_SIZE
+// (18 px slice + 4 px gap): +165 (bottom) .. -143 (top), the height the round dial covers.
+// Lower degrees go down on the left and up on the right, as on the round dial.
+#define RB_AAT_SQUARE_SLICE_WIDTH 30
+#define RB_AAT_SQUARE_SLICE_PITCH 22
+#define RB_AAT_SQUARE_BORDER_MARGIN 2
+// Readout box (AAttitudeBackgroundTriangle*, 119 px wide) to slice gap, as on the round dial at mid-height
+#define RB_AAT_SQUARE_READOUT_HALF_WIDTH 60
+#define RB_AAT_SQUARE_READOUT_GAP 4
+
+static uint8_t RB02_AdvancedAttitude_SquareIsLeft(int16_t degree)
+{
+    return lv_trigo_cos(degree - 90) < 0;
+}
+
+static lv_coord_t RB02_AdvancedAttitude_SquareColumnY(int16_t degree)
+{
+    if (RB02_AdvancedAttitude_SquareIsLeft(degree))
+    {
+        return -((degree - 270) * RB_AAT_SQUARE_SLICE_PITCH) / RB_AAT_ARC_SIZE;
+    }
+    return -((90 - degree) * RB_AAT_SQUARE_SLICE_PITCH) / RB_AAT_ARC_SIZE;
+}
+
+// Centre x of the slice column, positive (right side)
+static lv_coord_t RB02_AdvancedAttitude_SquareColumnX(void)
+{
+    return lv_disp_get_hor_res(NULL) / 2 - RB_AAT_SQUARE_SLICE_WIDTH / 2 - RB_AAT_SQUARE_BORDER_MARGIN;
+}
+#endif
+
 int16_t RB02_AdvancedAttitude_MoveItems(lv_obj_t *item, int16_t degree, int16_t displacementX, int16_t displacementY)
 {
+#ifdef RB_02_DISPLAY_IS_SQUARE
+    // The readout slides straight along its column, level with the slice of the same degree
+    int16_t x = RB02_AdvancedAttitude_SquareColumnX() - RB_AAT_SQUARE_SLICE_WIDTH / 2 - RB_AAT_SQUARE_READOUT_GAP - RB_AAT_SQUARE_READOUT_HALF_WIDTH;
+    if (RB02_AdvancedAttitude_SquareIsLeft(degree))
+    {
+        x = -x;
+    }
+    int16_t y = RB02_AdvancedAttitude_SquareColumnY(degree);
+#else
     int16_t sin = lv_trigo_sin(degree - 90) / 327;
     int16_t cos = lv_trigo_cos(degree - 90) / 327;
 
     int16_t x = (cos * 150) / 100;
     int16_t y = (sin * 230) / 100;
+#endif
 
     lv_obj_align(item, LV_ALIGN_CENTER, x + displacementX, y + displacementY);
     return y + displacementY;
@@ -590,10 +635,19 @@ lv_obj_t *RB02_AdvancedAttitude_CreateArcSlice(lv_obj_t *parent, lv_color_t colo
     lv_obj_set_style_bg_color(_pinkRect, color, 0);
     lv_obj_set_style_radius(_pinkRect, 4, LV_PART_MAIN);
     lv_obj_clear_flag( _pinkRect, LV_OBJ_FLAG_CLICKABLE);
+#ifdef RB_02_DISPLAY_IS_SQUARE
+    // Square panel: the slices stand in a column against the vertical border instead of on a circle
+    lv_coord_t sliceX = RB02_AdvancedAttitude_SquareColumnX();
+    if (RB02_AdvancedAttitude_SquareIsLeft(degree))
+    {
+        sliceX = -sliceX;
+    }
+    lv_obj_align(_pinkRect, LV_ALIGN_CENTER, sliceX, RB02_AdvancedAttitude_SquareColumnY(degree));
+#else
     int16_t sin = lv_trigo_sin(degree - 90) / 327;
     int16_t cos = lv_trigo_cos(degree - 90) / 327;
-
     lv_obj_align(_pinkRect, LV_ALIGN_CENTER, (cos * 230) / 100, (sin * 230) / 100);
+#endif
 
     // After
     return _pinkRect;

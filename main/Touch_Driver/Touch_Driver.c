@@ -15,6 +15,8 @@
 #if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_2834
 #endif
 #if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4
+#include "GT911.c"
 #endif
 
 #if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_18

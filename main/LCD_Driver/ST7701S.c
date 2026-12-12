@@ -58,6 +58,8 @@ bool example_notify_lvgl_flush_ready(esp_lcd_panel_io_handle_t panel_io, esp_lcd
 #include "Vernon_ST7789T/Vernon_ST7789T.c"
 #endif
 #if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_40
+// ESP32-S3-Touch-LCD-4
+#include "ST7701S_40.c"
 #endif
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // ESP32-S3-Touch-AMOLED-1.75
