@@ -41,4 +41,6 @@ esp_err_t s_example_read_file(const char *path);
 extern uint32_t SDCard_Size;
 extern uint32_t Flash_Size;
 void SD_Init(void);
+// 1.7.4 Free space on the mounted card in MiB, 0 if no card is mounted ($RBDSP)
+uint32_t SD_FreeSpaceMiB(void);
 void Flash_Searching(void);

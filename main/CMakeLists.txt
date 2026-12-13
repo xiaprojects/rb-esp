@@ -26,6 +26,7 @@ idf_component_register(
                               "RB/RB04_EMS.c"
                               "RB/Vendor.c"
                               "RB/madgwick.c"
+                              "RB/RB02_AttitudeMath.c"
                               "RB/RB05_FlarmParser.c"
                               "RB/RB05_Traffic.c"
                               "RB/RB05_Radar.c"

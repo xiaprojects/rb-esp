@@ -492,6 +492,74 @@ void test_rbair_as_the_rb02_sender_writes_it(void)
     TEST_ASSERT_EQUAL_UINT8(0, RB09_Slave_AirspeedKmh10(slave, NULL));
 }
 
+/* ---- what the master sends on each tick -------------------------------------- */
+
+/* rb_increase_lvgl_tick() runs at 10 Hz: count the sentences over one second */
+static void count_master_sentences(uint32_t firstTick, uint8_t attitudeOperative, uint8_t barometerOperative,
+                                   int *rbatt, int *rbair)
+{
+    *rbatt = 0;
+    *rbair = 0;
+    for (uint32_t tick = firstTick; tick < firstTick + 10; tick++)
+    {
+        uint8_t send = RB09_Master_SentencesFor(tick, attitudeOperative, barometerOperative);
+        if (send & RB09_MASTER_SEND_RBATT)
+            (*rbatt)++;
+        if (send & RB09_MASTER_SEND_RBAIR)
+            (*rbair)++;
+    }
+}
+
+void test_master_sends_rbatt_at_10hz_and_rbair_at_2hz(void)
+{
+    int rbatt, rbair;
+    count_master_sentences(0, 1, 1, &rbatt, &rbair);
+    TEST_ASSERT_EQUAL_INT(10, rbatt);
+    TEST_ASSERT_EQUAL_INT(2, rbair);
+    count_master_sentences(12345, 1, 1, &rbatt, &rbair);
+    TEST_ASSERT_EQUAL_INT(10, rbatt);
+    TEST_ASSERT_EQUAL_INT(2, rbair);
+}
+
+/* The first tick with NMEA output on already carries $RBAIR, and the gap between
+ * two stays well inside the RB-09 timeout and RB-01's 2 s */
+void test_master_rbair_gap_is_half_a_second(void)
+{
+    TEST_ASSERT_BITS_HIGH(RB09_MASTER_SEND_RBAIR, RB09_Master_SentencesFor(0, 1, 1));
+    uint32_t last = 0;
+    for (uint32_t tick = 1; tick < 100; tick++)
+    {
+        if (RB09_Master_SentencesFor(tick, 1, 1) & RB09_MASTER_SEND_RBAIR)
+        {
+            TEST_ASSERT_EQUAL_UINT32(5, tick - last);
+            last = tick;
+        }
+    }
+    TEST_ASSERT_TRUE(5 * 100000LL < RB09_SLAVE_AIR_TIMEOUT_US);
+}
+
+/* No IMU (ESP32-S3-Touch-LCD-4) or before the boot calibration: no $RBATT at
+ * all, where it used to send roll 0 / pitch 0 that RB-01 took as level flight.
+ * The air data still goes out. */
+void test_master_attitude_inop_sends_no_rbatt(void)
+{
+    int rbatt, rbair;
+    count_master_sentences(0, 0, 1, &rbatt, &rbair);
+    TEST_ASSERT_EQUAL_INT(0, rbatt);
+    TEST_ASSERT_EQUAL_INT(2, rbair);
+}
+
+void test_master_barometer_inop_sends_no_rbair(void)
+{
+    int rbatt, rbair;
+    count_master_sentences(0, 1, 0, &rbatt, &rbair);
+    TEST_ASSERT_EQUAL_INT(10, rbatt);
+    TEST_ASSERT_EQUAL_INT(0, rbair);
+    count_master_sentences(0, 0, 0, &rbatt, &rbair);
+    TEST_ASSERT_EQUAL_INT(0, rbatt);
+    TEST_ASSERT_EQUAL_INT(0, rbair);
+}
+
 /* ---- framing and checksum -------------------------------------------------- */
 
 void test_checksum_mismatch_is_rejected(void)
@@ -1247,6 +1315,10 @@ int main(void)
     RUN_TEST(test_rbair_field_ranges);
     RUN_TEST(test_rbair_extra_fields_are_ignored);
     RUN_TEST(test_rbair_as_the_rb02_sender_writes_it);
+    RUN_TEST(test_master_sends_rbatt_at_10hz_and_rbair_at_2hz);
+    RUN_TEST(test_master_rbair_gap_is_half_a_second);
+    RUN_TEST(test_master_attitude_inop_sends_no_rbatt);
+    RUN_TEST(test_master_barometer_inop_sends_no_rbair);
     RUN_TEST(test_checksum_mismatch_is_rejected);
     RUN_TEST(test_checksum_is_mandatory);
     RUN_TEST(test_lowercase_checksum_is_accepted);

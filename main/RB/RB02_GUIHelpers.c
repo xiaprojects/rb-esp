@@ -26,6 +26,7 @@
  *
 */
 #include "RB02_GUIHelpers.h"
+#include "RB02_Navigator.h"
 #include <stdio.h>
 #include <math.h>
 
@@ -251,4 +252,103 @@ float RB02_CH32BatteryVolts(uint16_t raw)
     if (raw > RB02_CH32_ADC_MAX)
         raw = RB02_CH32_ADC_MAX;
     return (float)raw * RB02_CH32_ADC_REF_VOLTS / (float)RB02_CH32_ADC_MAX * RB02_CH32_BATTERY_DIVIDER;
+}
+
+int RB02_FormatDeviceStatus(char *buf, size_t size, const RB02_DeviceStatus *status)
+{
+    return snprintf(buf, size, "$RBDSP,%d,%d,%s,%s,%llX,%d,%d,%lu,%d,%.2f,%s,%X,%lu,%lu",
+                    status->productLine,
+                    status->displaySize,
+                    status->version != NULL ? status->version : "",
+                    status->model != NULL ? status->model : "",
+                    (unsigned long long)status->macId,
+                    status->licenseType,
+                    status->licenseStatus,
+                    (unsigned long)status->uptimeSeconds,
+                    status->resetReason,
+                    (double)status->supplyVolts,
+                    status->screen != NULL ? status->screen : "",
+                    (unsigned int)status->operative,
+                    (unsigned long)status->minFreeHeap,
+                    (unsigned long)status->sdFreeMiB);
+}
+
+uint8_t RB02_DeviceStatusDue(int64_t nowUs, int64_t *lastUs)
+{
+    if (*lastUs != 0 && nowUs - *lastUs < RB02_DEVICE_STATUS_PERIOD_US)
+        return 0;
+    // Never 0 once sent: esp_timer_get_time() is 0 only at the very start
+    *lastUs = nowUs != 0 ? nowUs : 1;
+    return 1;
+}
+
+const char *RB02_ScreenCode(uint16_t tab)
+{
+    switch (tab)
+    {
+#ifdef ENABLE_VENDOR
+    case RB02_TAB_SPL: return "SPL";
+#endif
+#ifdef RB_ENABLE_EMS
+    case RB02_TAB_EMS: return "EMS";
+#endif
+#ifdef ENABLE_DEMO_SCREENS
+    case RB02_TAB_SYS: return "SYS";
+    case RB02_TAB_SYN: return "SYN";
+#endif
+#ifdef RB_ENABLE_SPD
+    case RB02_TAB_SPD: return "SPD";
+#endif
+#ifdef RB_ENABLE_ATT
+    case RB02_TAB_ATT: return "ATT";
+#endif
+#ifdef RB_ENABLE_AAT
+    case RB02_TAB_AAT: return "AAT";
+#endif
+#ifdef RB_ENABLE_ALT
+    case RB02_TAB_ALT: return "ALT";
+#endif
+#ifdef RB_ENABLE_ALD
+    case RB02_TAB_ALD: return "ALD";
+#endif
+#ifdef RB_ENABLE_TRN
+    case RB02_TAB_TRN: return "TRN";
+#endif
+#ifdef RB_ENABLE_GPS
+#ifdef RB_ENABLE_TRK
+    case RB02_TAB_TRK: return "TRK";
+#endif
+#ifdef RB_ENABLE_MAP
+    case RB02_TAB_MAP: return "MAP";
+#endif
+#endif
+#ifdef RB_ENABLE_VAR
+    case RB02_TAB_VAR: return "VAR";
+#endif
+#ifdef RB_ENABLE_GMT
+    case RB02_TAB_GMT: return "GMT";
+#endif
+#ifdef RB_ENABLE_CLK
+    case RB02_TAB_CLK: return "CLK";
+#endif
+#ifdef RB_ENABLE_CHECKLIST
+    case RB02_TAB_CHK: return "CHK";
+#endif
+#ifdef RB_ENABLE_TRAFFIC
+    case RB02_TAB_RDR: return "RDR";
+    case RB02_TAB_TRA: return "TRA";
+#endif
+    case RB02_TAB_SET: return "SET";
+#ifdef VIBRATION_TEST
+    case RB02_TAB_VBR: return "VBR";
+#endif
+#ifdef RB_ENABLE_GPS_DIAG
+    case RB02_TAB_GDG: return "GDG";
+#endif
+#ifdef RB_ENABLE_CONSOLE
+    case RB02_TAB_COS: return "COS";
+#endif
+    case RB02_TAB_DEV: return "DEV";
+    default: return "UNK";
+    }
 }

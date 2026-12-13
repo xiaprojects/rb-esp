@@ -1,7 +1,7 @@
 /*
  * Unit tests for the pure helpers in main/RB/RB02_GUIHelpers.c:
  * NMEA coordinate conversion, NMEA checksum, QNH suggestion, model string,
- * ISA pressure altitude.
+ * ISA pressure altitude, the $RBDSP device status sentence.
  */
 #include <math.h>
 #include <stdio.h>
@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include "unity.h"
 #include "RB02_GUIHelpers.h"
+#include "RB02_Navigator.h"
 
 /* Not exported by any header; RB02.c declares it locally the same way. */
 const char *RB_Generate_ModelString(char *buffer, size_t bufferSize);
@@ -388,6 +389,133 @@ void test_ch32_battery_volts_clamps_out_of_range_raw(void)
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 9.9f, RB02_CH32BatteryVolts(0xFFFF));
 }
 
+/* ---- $RBDSP device status ----------------------------------------------- */
+
+static RB02_DeviceStatus example_status(void)
+{
+    RB02_DeviceStatus s = {
+        .productLine = 2, .displaySize = 28, .version = "1.7.4", .model = "TMI",
+        .macId = 0xF412FA9C1E20ULL, .licenseType = 0, .licenseStatus = 0,
+        .uptimeSeconds = 3600, .resetReason = 1, .supplyVolts = 12.31f,
+        .screen = "ATT", .operative = 0x07, .minFreeHeap = 183420, .sdFreeMiB = 29812,
+    };
+    return s;
+}
+
+static int count_fields(const char *s)
+{
+    int n = 1;
+    for (; *s; s++)
+        if (*s == ',')
+            n++;
+    return n;
+}
+
+void test_device_status_matches_documented_example(void)
+{
+    char buf[160];
+    RB02_DeviceStatus s = example_status();
+    int n = RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
+    TEST_ASSERT_EQUAL_STRING("$RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812", buf);
+    TEST_ASSERT_EQUAL_INT((int)strlen(buf), n);
+}
+
+void test_device_status_keeps_the_hello_fields_first(void)
+{
+    /* The former $RB hello: line, display, version, model, MAC, licence type
+       and status, in that order; status fields only ever come after them. */
+    char buf[160];
+    RB02_DeviceStatus s = example_status();
+    RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
+    TEST_ASSERT_EQUAL_STRING_LEN("$RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,", buf, 39);
+    TEST_ASSERT_EQUAL_INT(15, count_fields(buf));
+}
+
+void test_device_status_missing_strings_leave_empty_fields(void)
+{
+    char buf[160];
+    RB02_DeviceStatus s = example_status();
+    s.version = NULL;
+    s.model = NULL;
+    s.screen = NULL;
+    s.supplyVolts = 0;
+    s.sdFreeMiB = 0;
+    RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
+    TEST_ASSERT_EQUAL_STRING("$RBDSP,2,28,,,F412FA9C1E20,0,0,3600,1,0.00,,7,183420,0", buf);
+}
+
+void test_device_status_worst_case_fits_the_firmware_buffer(void)
+{
+    /* RB02.c formats into 160 bytes: a long git describe version, every
+       feature letter and every number at its widest must still fit. */
+    char model[50];
+    memset(model, 'X', sizeof(model) - 1);
+    model[sizeof(model) - 1] = 0;
+    RB02_DeviceStatus s = {
+        .productLine = 9, .displaySize = 40, .version = "1.7.4-123-gabcdef0-dirty", .model = model,
+        .macId = 0xFFFFFFFFFFFFULL, .licenseType = 2, .licenseStatus = 2,
+        .uptimeSeconds = 0xFFFFFFFFu, .resetReason = 15, .supplyVolts = 99.99f,
+        .screen = "UNK", .operative = 0x0F, .minFreeHeap = 0xFFFFFFFFu, .sdFreeMiB = 0xFFFFFFFFu,
+    };
+    char buf[160];
+    int n = RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
+    TEST_ASSERT_TRUE(n > 0 && n < (int)sizeof(buf) - 5); /* room for "*hh" */
+}
+
+void test_device_status_checksum_is_standard_nmea(void)
+{
+    char buf[160];
+    RB02_DeviceStatus s = example_status();
+    RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
+    uint8_t x = 0;
+    for (const char *p = buf + 1; *p; p++)
+        x ^= (uint8_t)*p;
+    TEST_ASSERT_EQUAL_HEX8(x, nmeaChecksum(buf));
+}
+
+void test_device_status_due_first_then_every_10_s(void)
+{
+    int64_t last = 0;
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_DeviceStatusDue(2500000, &last)); /* the boot hello */
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_DeviceStatusDue(2600000, &last));
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_DeviceStatusDue(12499999, &last));
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_DeviceStatusDue(12500000, &last));
+    TEST_ASSERT_EQUAL_INT64(12500000, last);
+    /* A late tick does not make the next one early */
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_DeviceStatusDue(23000000, &last));
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_DeviceStatusDue(32999999, &last));
+}
+
+void test_device_status_due_at_time_zero_is_not_lost(void)
+{
+    int64_t last = 0;
+    TEST_ASSERT_EQUAL_UINT8(1, RB02_DeviceStatusDue(0, &last));
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_DeviceStatusDue(100000, &last));
+}
+
+void test_screen_code_names_every_tab_of_this_build(void)
+{
+    /* A tab added to the RB02_TAB_* enum without a code would read UNK */
+    for (int tab = 0; tab <= RB02_TAB_DEV; tab++)
+    {
+        const char *code = RB02_ScreenCode((uint16_t)tab);
+        TEST_ASSERT_EQUAL_size_t(3, strlen(code));
+        TEST_ASSERT_NOT_EQUAL(0, strcmp(code, "UNK"));
+        for (int i = 0; i < 3; i++)
+            TEST_ASSERT_TRUE(code[i] >= 'A' && code[i] <= 'Z');
+        for (int other = 0; other < tab; other++)
+            TEST_ASSERT_NOT_EQUAL(0, strcmp(code, RB02_ScreenCode((uint16_t)other)));
+    }
+}
+
+void test_screen_code_is_stable_not_the_index(void)
+{
+    TEST_ASSERT_EQUAL_STRING("SET", RB02_ScreenCode(RB02_TAB_SET));
+    TEST_ASSERT_EQUAL_STRING("DEV", RB02_ScreenCode(RB02_TAB_DEV));
+    TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(RB02_TAB_DEV + 1));
+    TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(0xFFFF));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -432,5 +560,14 @@ int main(void)
     RUN_TEST(test_barometer_altitude_has_no_12000_ft_ceiling);
     RUN_TEST(test_ch32_battery_volts_scale);
     RUN_TEST(test_ch32_battery_volts_clamps_out_of_range_raw);
+    RUN_TEST(test_device_status_matches_documented_example);
+    RUN_TEST(test_device_status_keeps_the_hello_fields_first);
+    RUN_TEST(test_device_status_missing_strings_leave_empty_fields);
+    RUN_TEST(test_device_status_worst_case_fits_the_firmware_buffer);
+    RUN_TEST(test_device_status_checksum_is_standard_nmea);
+    RUN_TEST(test_device_status_due_first_then_every_10_s);
+    RUN_TEST(test_device_status_due_at_time_zero_is_not_lost);
+    RUN_TEST(test_screen_code_names_every_tab_of_this_build);
+    RUN_TEST(test_screen_code_is_stable_not_the_index);
     return UNITY_END();
 }

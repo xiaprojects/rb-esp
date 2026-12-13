@@ -190,6 +190,10 @@ void Flash_Searching(void)
 void SD_Init(void)
 {
 }
+uint32_t SD_FreeSpaceMiB(void)
+{
+    return 0;
+}
 #endif
 
 

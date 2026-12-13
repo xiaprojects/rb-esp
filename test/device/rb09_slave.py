@@ -622,12 +622,12 @@ def preflight(dev, port, reset):
     if reset:
         t = dev.now()
         dev.reset()
-        hello = dev.wait_line(lambda text: "$RB," in text, t, 15)
+        hello = dev.wait_line(lambda text: "$RBDSP," in text, t, 15)
         if dev.wait_line(lambda text: "waiting for download" in text, t, 0):
             raise SetupError("the reset left the RB-09 in its ROM loader: power cycle it")
         if hello is None:
-            raise SetupError("no $RB identification within 15 s of the reset")
-        product = hello[hello.find("$RB,"):].split(",")
+            raise SetupError("no $RBDSP identification within 15 s of the reset")
+        product = hello[hello.find("$RBDSP,"):].split(",")
         if product[1] != "9":
             raise SetupError("product line %s, not an RB-09: %s" % (product[1], hello))
         print("%s: %s" % (port, hello))

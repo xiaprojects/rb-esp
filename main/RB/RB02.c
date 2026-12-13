@@ -161,6 +161,8 @@ void DidYouJoinedDiscord()
 // External dependencies
 #include "nvs_flash.h"
 #include "esp_mac.h"
+#include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "esp_sleep.h"
 #include "driver/uart.h"
 
@@ -381,7 +383,6 @@ lv_obj_t *GMeterLabelMax = NULL;
 
 float GMeterScale = 3.0;
 float GMeterScaleGyro = 15.0;
-IMUdata GyroBiasAcquire[3];
 lv_obj_t *mbox1 = NULL;
 uint8_t isKmh = 0;
 uint16_t degreeStart = 0;
@@ -439,6 +440,50 @@ void ApplyCoding(void)
 
 
 const char *RB_Generate_ModelString(char *buffer, size_t bufferSize);
+
+// 1.7.4 $RBDSP: identity and health, at boot and every 10 s whatever the NMEA
+// output setting, see RB02_FormatDeviceStatus()
+static uint8_t deviceLicensePrintStatus = 0;
+static void RB02_PrintDeviceStatusIfDue(void)
+{
+  static int64_t lastUs = 0;
+  int64_t now = esp_timer_get_time();
+  if (RB02_DeviceStatusDue(now, &lastUs) == 0)
+  {
+    return;
+  }
+  char modelString[50];
+  uint8_t operative = 0;
+  if (Operative_BMP280)
+    operative |= RB02_DEVICE_OPERATIVE_BAROMETER;
+  if (Operative_GPS)
+    operative |= RB02_DEVICE_OPERATIVE_GPS;
+  if (Operative_Attitude)
+    operative |= RB02_DEVICE_OPERATIVE_ATTITUDE;
+#ifdef RB02_ESP_BLUETOOTH
+  if (singletonConfig()->Operative_Bluetooth)
+    operative |= RB02_DEVICE_OPERATIVE_BLUETOOTH;
+#endif
+  RB02_DeviceStatus status = {
+      .productLine = RB_PRODUCT_LINE,
+      .displaySize = RB_02_DISPLAY_SIZE,
+      .version = RB_VERSION,
+      .model = RB_Generate_ModelString(modelString, sizeof(modelString)),
+      .macId = _chipmacid,
+      .licenseType = RB_LICENSE_TYPE,
+      .licenseStatus = deviceLicensePrintStatus,
+      .uptimeSeconds = (uint32_t)(now / 1000000LL),
+      .resetReason = (int)esp_reset_reason(),
+      .supplyVolts = BAT_analogVolts,
+      .screen = tv != NULL ? RB02_ScreenCode(((lv_tabview_t *)tv)->tab_cur) : "",
+      .operative = operative,
+      .minFreeHeap = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+      .sdFreeMiB = SD_FreeSpaceMiB(),
+  };
+  char buf[160];
+  RB02_FormatDeviceStatus(buf, sizeof(buf), &status);
+  printf("%s*%02X\n", buf, nmeaChecksum(buf));
+}
 
 #ifdef RB_ENABLE_MAP
 lv_obj_t *t0 = NULL;
@@ -620,10 +665,9 @@ void RB02_Example1(void)
   }
 #endif
 
-char modelString[50];
-char hello[100];
-snprintf(hello,sizeof(hello),"$RB,%d,%d,%s,%s,%llX,%d,%d",RB_PRODUCT_LINE, RB_02_DISPLAY_SIZE, RB_VERSION, RB_Generate_ModelString(modelString,sizeof(modelString)), _chipmacid, RB_LICENSE_TYPE,licensePrintStatus);
-printf("%s*%02X\n", hello,nmeaChecksum(hello));
+  // 1.7.4 The boot hello, formerly $RB, is the first $RBDSP
+  deviceLicensePrintStatus = licensePrintStatus;
+  RB02_PrintDeviceStatusIfDue();
 
 #ifdef RB_ENABLE_CHECKLIST
   RB02_Checklist_CreateScreen(tChecklist, "/sdcard/check.txt");
@@ -2240,12 +2284,14 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
       Barometer_ReadCalibration();
       break;
     case 70:
+#ifdef RB_ENABLE_QMI8658
+      // 1.7.4 Averaged over 5 s windows, accepted only when the aircraft is not
+      // rotating, so it waits out a taxi turn: see QMI8658_GyroCalibrationStart()
       if (forcedCalibrationOnBoot == true)
       {
-        GyroBiasAcquire[0].x = GyroFiltered.x;
-        GyroBiasAcquire[0].y = GyroFiltered.y;
-        GyroBiasAcquire[0].z = GyroFiltered.z;
+        QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_BOOT_WINDOWS);
       }
+#endif
       break;
     case 40:
 #ifdef RB02_ESP_BLUETOOTH
@@ -2256,35 +2302,14 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
       break;
     case 75:
-      if (forcedCalibrationOnBoot == true)
-      {
-        GyroBiasAcquire[1].x = GyroFiltered.x;
-        GyroBiasAcquire[1].y = GyroFiltered.y;
-        GyroBiasAcquire[1].z = GyroFiltered.z;
-      }
       break;
     case 60:
       lv_obj_clear_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
       break;
     case 80:
-      if (forcedCalibrationOnBoot == true)
-      {
-        GyroBiasAcquire[2].x = GyroFiltered.x;
-        GyroBiasAcquire[2].y = GyroFiltered.y;
-        GyroBiasAcquire[2].z = GyroFiltered.z;
-        GyroBias.x = -(GyroBiasAcquire[0].x + GyroBiasAcquire[1].x + GyroBiasAcquire[2].x) / 3.0;
-        GyroBias.y = -(GyroBiasAcquire[0].y + GyroBiasAcquire[1].y + GyroBiasAcquire[2].y) / 3.0;
-        GyroBias.z = -(GyroBiasAcquire[0].z + GyroBiasAcquire[1].z + GyroBiasAcquire[2].z) / 3.0;
-
-        // Moved hardware offset here due to heavy warm up delay on certain devices
-        gyroHardwareSetCalibration(GyroFiltered.x,GyroFiltered.y,GyroFiltered.z);
-
-#ifdef RB_ENABLE_CONSOLE
-        char ConsoleLogBuffer[20];
-        snprintf(ConsoleLogBuffer, sizeof(ConsoleLogBuffer), "CAL: %.1f,%.1f,%.1f", GyroBias.x, GyroBias.y, GyroBias.z);
-        RB02_Console_AppendLog(RB02_LOG_MAIN, RB02_LOG_INFO, ConsoleLogBuffer);
-#endif
-      }
+      // 1.7.4 Until 1.7.3 the bias was 3 samples taken here at ticks 70, 75 and
+      // 80, with no check that the aircraft was still, and it was applied twice:
+      // as GyroBias and again as the sensor's hardware offset
       rb_check_attitude_inop();
 
       break;
@@ -2398,6 +2423,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     RB02_AltimeterQNHUpdated();
   }
 #endif
+  // 1.7.4 Before the tab change return below, so no tick is ever skipped
+  RB02_PrintDeviceStatusIfDue();
+
   static uint16_t lastTab = 0;
 
   if (lastTab != ((lv_tabview_t *)tv)->tab_cur)
@@ -2905,8 +2933,40 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   break;
   }
 
+#ifdef RB_ENABLE_QMI8658
+  {
+    // 1.7.4 Gyro calibration outcome
+    RB02_GyroCal calWindow;
+    QMI8658_GyroCalEvent calEvent = QMI8658_GyroCalibrationTakeEvent(&calWindow);
+    if (calEvent != QMI8658_GYROCAL_EVENT_NONE)
+    {
+      if (calEvent == QMI8658_GYROCAL_EVENT_ACCEPTED)
+      {
+        rb_check_attitude_inop();
+      }
+#ifdef RB_ENABLE_CONSOLE
+      char ConsoleLogBuffer[48];
+      if (calEvent == QMI8658_GYROCAL_EVENT_ACCEPTED)
+      {
+        snprintf(ConsoleLogBuffer, sizeof(ConsoleLogBuffer), "CAL: %.2f,%.2f,%.2f", GyroBias.x, GyroBias.y, GyroBias.z);
+      }
+      else
+      {
+        snprintf(ConsoleLogBuffer, sizeof(ConsoleLogBuffer), "CAL %s: %s", calEvent == QMI8658_GYROCAL_EVENT_GAVE_UP ? "gave up" : "retry", RB02_GyroCal_ReasonText(calWindow.reason));
+      }
+      RB02_Console_AppendLog(RB02_LOG_MAIN, calEvent == QMI8658_GYROCAL_EVENT_ACCEPTED ? RB02_LOG_INFO : RB02_LOG_WARNING, ConsoleLogBuffer);
+#endif
+    }
+  }
+#endif
+
   if(singletonConfig()->settingsEnableNMEAOutput != 0){
+    // 1.7.4 $RBATT only while the attitude is operative, $RBAIR at 2 Hz, see RB09_Master_SentencesFor()
+    static uint32_t nmeaOutputTick = 0;
+    uint8_t nmeaOutputSend = RB09_Master_SentencesFor(nmeaOutputTick++, Operative_Attitude, Operative_BMP280);
     char buf[180];
+    if (nmeaOutputSend & RB09_MASTER_SEND_RBATT)
+    {
         snprintf(buf, sizeof(buf),"$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
                AttitudeRoll,
                AttitudePitch,
@@ -2914,9 +2974,11 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
                AccelFiltered.x,
                AccelFiltered.y,
                AccelFiltered.z,
-               GyroFiltered.x,
-               GyroFiltered.y,
-               GyroFiltered.z,
+               // 1.7.4 Bias corrected, as they were while the bias was
+               // also written into the sensor's hardware offset
+               GyroFiltered.x + GyroBias.x,
+               GyroFiltered.y + GyroBias.y,
+               GyroFiltered.z + GyroBias.z,
                GPSAccelerationForAttitudeCompensation,
                GPSLateralYAcceleration,
                0.0,
@@ -2928,9 +2990,10 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
                // 1.7.3 Turn rate for the RB-09 Turn & Slip, appended so older slaves ignore it
                AttitudeYawDegreePerSecond);
         printf("%s*%02X\n", buf,nmeaChecksum(buf));
+    }
         // 1.7.2 Air data for an RB-09 remote display, only while the barometer is
         // operative so the slave's INOP follows this one
-        if (Operative_BMP280 != 0)
+        if (nmeaOutputSend & RB09_MASTER_SEND_RBAIR)
         {
           RB09_Slave_FormatAir(buf, sizeof(buf), bmp280Pressure, QNH, Variometer);
           printf("%s*%02X\n", buf, nmeaChecksum(buf));
@@ -3027,11 +3090,11 @@ static void mbox1_cage_event_cb(lv_event_t *e)
 #endif
       if (strcmp("CAGE", txt) == 0)
       {
-        // TODO: make an avg
-        GyroBias.x = -GyroFiltered.x;
-        GyroBias.y = -GyroFiltered.y;
-        GyroBias.z = -GyroFiltered.z;
-
+#ifdef RB_ENABLE_QMI8658
+        // 1.7.4 An averaged window with the aircraft not rotating, as on boot,
+        // in place of a single sample; GyroBias is kept if none comes in 30 s
+        QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_MANUAL_WINDOWS);
+#endif
         rb_check_attitude_inop();
       }
       lv_msgbox_close(msgbox);
@@ -3637,17 +3700,12 @@ static void event_handler_gyro_calibrate(lv_event_t *e)
   if (code == LV_EVENT_CLICKED)
   {
 
-    // 1.1.30 we switched from software calibration to hardware calibration
-    singletonConfig()->GyroHardwareCalibration.x = GyroFiltered.x;
-    singletonConfig()->GyroHardwareCalibration.y = GyroFiltered.y;
-    singletonConfig()->GyroHardwareCalibration.z = GyroFiltered.z;
-    // 1.1.30
-    gyroHardwareSetCalibration(GyroFiltered.x, GyroFiltered.y, GyroFiltered.z);
-    GyroBias.x = 0;
-    GyroBias.y = 0;
-    GyroBias.z = 0;
-
-    nvsStoreGyroCalibration();
+#ifdef RB_ENABLE_QMI8658
+    // 1.7.4 One calibration path: the averaged software calibration, as on boot
+    // and CAGE. 1.1.30 wrote one sample into the sensor's hardware offset here;
+    // the boot calibration then overwrote it, and its NVS copy was never applied.
+    QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_MANUAL_WINDOWS);
+#endif
   }
 }
 

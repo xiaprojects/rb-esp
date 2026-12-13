@@ -180,6 +180,8 @@
 #define RB04_PROTOCOL RB04_PROTOCOL_SIMULATOR
 #endif
 
+// 1.7.4 Attitude: aviation Euler order (roll to 180, pitch to 90), averaged gyro calibration only while
+// not rotating, accelerometer trusted near 1 g, GPS accelerations in the world frame: RB02_AttitudeMath.c
 // 1.7.2 RB-09 Remote display SLAVE: attitude and air data from $RBATT / $RBAIR over USB, see RB09_Slave.c
 //#define RB_ENABLE_SLAVE_DEVICE 1
 #ifdef RB_ENABLE_SLAVE_DEVICE

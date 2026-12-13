@@ -1,4 +1,5 @@
 #include "SD_MMC.h"
+#include "esp_idf_version.h"
 
 #define EXAMPLE_MAX_CHAR_SIZE    64
 #define MOUNT_POINT "/sdcard"
@@ -126,6 +127,29 @@ void SD_Init(void)
     // Card has been initialized, print its properties
     sdmmc_card_print_info(stdout, card);
     SDCard_Size = ((uint64_t) card->csd.capacity) * card->csd.sector_size / (1024 * 1024);
+    // 1.7.4 Ask once here, at boot: FatFS caches the free cluster count, so the
+    // $RBDSP query every 10 s from the LVGL task never scans the FAT itself
+    SD_FreeSpaceMiB();
+}
+
+uint32_t SD_FreeSpaceMiB(void)
+{
+    // SDCard_Size is only set once the card is mounted
+    if (SDCard_Size == 0)
+    {
+        return 0;
+    }
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 1, 0)
+    uint64_t total = 0;
+    uint64_t freeBytes = 0;
+    if (esp_vfs_fat_info(MOUNT_POINT, &total, &freeBytes) != ESP_OK)
+    {
+        return 0;
+    }
+    return (uint32_t)(freeBytes / (1024 * 1024));
+#else
+    return 0;
+#endif
 }
 void Flash_Searching(void)
 {

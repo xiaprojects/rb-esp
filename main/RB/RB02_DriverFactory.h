@@ -25,6 +25,7 @@ extern float GPSLateralYAcceleration;
 extern float GPSAccelerationForAttitudeCompensation;
 extern uint8_t GFactorDirty;
 extern uint32_t SDCard_Size;
+uint32_t SD_FreeSpaceMiB(void);
 extern datetime_t datetime;
 
 

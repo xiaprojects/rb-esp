@@ -9,9 +9,10 @@ lines (RB-01..RB-09) and the wiki links.
 
 ## Read this before touching anything
 
-**1. Everything under `main/` is CRLF.** Preserve it. A tool that rewrites a file with LF
+**1. Everything under `main/` is CRLF** — except `main/QMI8658/QMI8658.c/.h`, which are LF.
+Preserve whichever a file has. A tool that rewrites a file with the other ending
 produces a whole-file diff and destroys `git blame`. When scripting an edit, read and
-write in binary and put `\r\n` in the replacement text:
+write in binary and put the file's own line ending in the replacement text:
 
 ```python
 s = open(path, "rb").read()
@@ -92,8 +93,8 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 7 suites, ~265 tests, 1 `TEST_IGNORE` marker (in `test_madgwick`; none in
-`test_gps`, `test_ems_parser`, `test_slave` or `test_traffic`). Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 8 suites, ~290 tests, 1 `TEST_IGNORE` marker (in `test_madgwick`; none in
+`test_attitude`, `test_gps`, `test_ems_parser`, `test_slave` or `test_traffic`). Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the
@@ -112,7 +113,7 @@ on it. `test/host/CMakeLists.txt` detects this and prints why, rather than faili
 -- Skipping test_traffic: ... the traffic module is compiled out.
 ```
 
-If you see 6 suites instead of 7, that is the reason. CI pins a known traffic-capable config
+If you see 7 suites instead of 8, that is the reason. CI pins a known traffic-capable config
 (safe there — the checkout is throwaway) and fails if any suite was skipped.
 
 ---
@@ -181,6 +182,7 @@ reference, and do not copy from it.
 | `RB05_Traffic.c`, `RB05_Radar.c` | traffic list and radar screens |
 | `RB09_Slave.c/.h` | RB-09 remote display: `$RBATT`/`$RBAIR` from USB in place of the local IMU and barometer; `RB09_Slave_FormatAir()`, the master's `$RBAIR`, is in every build |
 | `madgwick.c/.h` | IMU attitude filter |
+| `RB02_AttitudeMath.c/.h` | pure attitude math around it: aviation Euler angles, output smoothing, GPS compensation, accelerometer trust against load, gyro calibration windows; the driver loop is in `QMI8658.c` |
 | `RB_License.c` | licence tier gating |
 
 ---
@@ -220,6 +222,14 @@ bearing maps to `(sin b, -cos b)` — which is what `(east, -north)` in `RB05_Ra
 `(cos(d-90), sin(d-90))` in `RB05_Radar_MoveRadar()` both compute. The radar face is
 north-up; `COG = 0` with a `// TODO Rotate the whole Radar` is intentional, unlike the Gyro
 screen which rotates its card.
+
+**Attitude angles are aviation order** (1.7.4): heading, then pitch, then roll, as the G5.
+`AttitudePitch` is in [-90, 90] and `AttitudeRoll` in (-180, 180], so inverted flight is
+`|roll| > 90`. Until 1.7.3 they came out heading-roll-pitch: roll stopped at 90 and inverted
+was pitch beyond 90. The screens and `$RBATT` carry the new order; an RB-09 or RB-01 on the
+old firmware reads it the same way in normal flight. Gyro calibration (boot, CAGE, settings)
+is one averaged software path, `QMI8658_GyroCalibrationStart()`; the sensor's hardware
+offset is no longer written.
 
 **No absolute heading on most builds.** The QMI8658 is a 6-axis IMU, so `-AttitudeYaw` is
 Madgwick yaw with an arbitrary origin at boot plus drift. `AttitudeYawCorrection` anchors it

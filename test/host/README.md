@@ -25,6 +25,7 @@ the same dialect ESP-IDF uses).
 | Suite | Firmware source | Subject |
 |---|---|---|
 | `test_madgwick`   | `RB/madgwick.c`          | IMU attitude filter: convergence, gyro integration, invariants |
+| `test_attitude`   | `RB/RB02_AttitudeMath.c`, `QMI8658/QMI8658.c`, `RB/madgwick.c` | Euler angles, output smoothing, GPS compensation, accelerometer trust, gyro calibration; the QMI8658 driver on a fake sensor; replays of the 2026-12-12 flight against the G5 |
 | `test_guihelpers` | `RB/RB02_GUIHelpers.c`   | NMEA coordinate/checksum helpers, QNH suggestion, model string |
 | `test_ems_parser` | `RB/RB04_NMEA_Parser.c`  | `$RBEMS` / `$RBCYL` engine-monitor sentence parser |
 | `test_slave`      | `RB/RB09_Slave.c`        | RB-09 remote display: `$RBATT` / `$RBAIR` parser, the loop that feeds the instruments and raises the INOP when the link goes stale, and the RB-02 `$RBAIR` sender round-tripped through both |
@@ -54,6 +55,31 @@ defect it pins, so a fix is not quietly undone:
 | slots recycle across midnight | seconds-of-day stamps blocked recycling for an hour |
 | 11th target dropped without reading past the array | `obstacles[10]` of a 10-element array |
 | checksum does not corrupt the accumulator | `'*'` fed the accumulator until signed overflow |
+
+## Attitude
+
+`test_attitude` runs `QMI8658.c` unchanged: `sim/fake_qmi8658.c` implements
+`I2C_Read()` / `I2C_Write()` against a register file, acknowledges CTRL9
+commands and counts them, and returns the raw counts a test sets. With the
+driver filters at 0 and no panel alignment, `AccelFiltered` / `GyroFiltered`
+are exactly the values fed, so a recorded `$RBATT` stream can be replayed
+through the real `getAttitude()`. `stubs/include/nvs.h` is an empty NVS, so the
+driver keeps its compiled-in defaults.
+
+Fixtures, cut from the RB-01 dump of the 2026-12-12 flight with
+`tools/extract_rbatt.py` (rows are counted over the dump's `$RBATT` sentences
+and recorded in each header):
+
+| File | What it is |
+|---|---|
+| `fixtures/attitude_20261212_slow_roll.nmea` | 14:04:57Z, a slow roll at -75 deg/s and 0.4 g. 1.7.3 sent it as pitch up to 145; the RB-01 rejected 22 sentences. |
+| `fixtures/attitude_20261212_wingover.nmea` | 14:52Z, a wingover flown with the bad boot calibration (8 deg/s on the yaw axis). |
+| `fixtures/attitude_20261212_wingover_g5.csv` | The G5 attitude for the wingover from the RB-01 flight log, keyed to fixture rows; the header explains the time anchor. |
+| `fixtures/attitude_20261212_engine_ground.nmea` | 30 s on the ground with the engine running: the gyro noise the calibration has to accept. |
+
+The logged gyro is filtered and aligned already, and still carries the
+-3.7 deg/s yaw offset the 1.7.3 boot calibration wrote into the sensor; the
+wingover replay takes that off and says why.
 
 ## Simulating traffic input
 

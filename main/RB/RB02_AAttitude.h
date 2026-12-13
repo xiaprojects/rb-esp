@@ -64,8 +64,9 @@ typedef struct
     int8_t GFactor;
     int8_t AttitudeYawDegreePerSecond;
     int8_t BallFactor;
-    int8_t AttitudePitch;
-    int8_t AttitudeRoll;
+    // 1.7.4 int16_t: roll reaches 180
+    int16_t AttitudePitch;
+    int16_t AttitudeRoll;
     int8_t SkyInverted;
     int16_t Speed;
     int16_t Track;

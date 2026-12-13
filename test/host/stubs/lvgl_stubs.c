@@ -80,6 +80,14 @@ int16_t lv_trigo_sin(int16_t angle)
 }
 int16_t lv_trigo_cos(int16_t angle) { return lv_trigo_sin((int16_t)(angle + 90)); }
 
+/* LVGL 8: the angle of (x, y) in degrees, [0, 360). Declared by its callers. */
+uint16_t lv_atan2(int x, int y)
+{
+    double a = atan2((double)y, (double)x) * 180.0 / M_PI;
+    if (a < 0) a += 360.0;
+    return (uint16_t)a;
+}
+
 void lv_sqrt(uint32_t x, lv_sqrt_res_t *q, uint32_t mask)
 {
     (void)mask;

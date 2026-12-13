@@ -83,3 +83,57 @@ int16_t RB02_TurnCoordinatorAngle(float turnRateDps);
 #define RB02_CH32_ADC_REF_VOLTS 3.3f
 #define RB02_CH32_BATTERY_DIVIDER 3.0f
 float RB02_CH32BatteryVolts(uint16_t raw);
+
+// 1.7.4 $RBDSP: device identity and health, formerly the boot-only $RB hello.
+// Printed once at boot and then every RB02_DEVICE_STATUS_PERIOD_US, whatever
+// "Enable NMEA Output" says, so a host attaching mid-flight learns what it
+// talks to. Fields are only ever appended, never reordered:
+//
+// $RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812*hh
+//
+//  1 2             product line (RB_PRODUCT_LINE)
+//  2 28            display (RB_02_DISPLAY_SIZE)
+//  3 1.7.4         firmware version (RB_VERSION)
+//  4 TMI           feature letters (RB_Generate_ModelString)
+//  5 F412FA9C1E20  chip MAC, hex: the device serial number
+//  6 0             licence type (RB_LICENSE_TYPE)
+//  7 0             licence status: 0 not found, 1 valid, 2 not valid
+//    --- 1.7.4 status, appended ---
+//  8 3600          uptime, seconds
+//  9 1             ESP-IDF esp_reset_reason_t of the last boot: 1 power on,
+//                  3 software, 4 panic, 5/6/7 watchdog, 9 brownout
+// 10 12.31         supply voltage, volts (BAT_analogVolts), 0.00 if not measured
+// 11 ATT           screen shown, RB02_ScreenCode(): never the tab index, which
+//                  differs between build variants
+// 12 7             operative mask, hex: RB02_DEVICE_OPERATIVE_*
+// 13 183420        lowest free internal heap since boot, bytes
+// 14 29812         SD card free space, MiB, 0 if no card is mounted
+#define RB02_DEVICE_STATUS_PERIOD_US 10000000LL
+#define RB02_DEVICE_OPERATIVE_BAROMETER 0x01
+#define RB02_DEVICE_OPERATIVE_GPS 0x02
+#define RB02_DEVICE_OPERATIVE_ATTITUDE 0x04
+#define RB02_DEVICE_OPERATIVE_BLUETOOTH 0x08
+typedef struct
+{
+    int productLine;
+    int displaySize;
+    const char *version;
+    const char *model;
+    uint64_t macId;
+    int licenseType;
+    int licenseStatus;
+    uint32_t uptimeSeconds;
+    int resetReason;
+    float supplyVolts;
+    const char *screen;
+    uint8_t operative;
+    uint32_t minFreeHeap;
+    uint32_t sdFreeMiB;
+} RB02_DeviceStatus;
+// The sentence without "*hh" and line ending, as snprintf() returns its length.
+int RB02_FormatDeviceStatus(char *buf, size_t size, const RB02_DeviceStatus *status);
+// 1 when $RBDSP is due at nowUs (esp_timer_get_time()), and *lastUs moves to
+// nowUs; *lastUs = 0 means never sent, so the first call is due.
+uint8_t RB02_DeviceStatusDue(int64_t nowUs, int64_t *lastUs);
+// Three letters naming a RB02_TAB_* value of this build, "UNK" past the enum.
+const char *RB02_ScreenCode(uint16_t tab);

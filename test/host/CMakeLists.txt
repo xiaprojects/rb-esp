@@ -91,6 +91,13 @@ endfunction()
 
 # ---- Test suites --------------------------------------------------------------
 rb_add_test(test_madgwick   "${RB_MAIN}/RB/madgwick.c")
+
+# Attitude: the pure math, and the QMI8658 driver on a fake sensor behind the
+# I2C functions, replaying windows of the 2026-12-12 flight
+rb_add_test(test_attitude "${RB_MAIN}/RB/RB02_AttitudeMath.c" "${RB_MAIN}/RB/madgwick.c"
+            "${RB_MAIN}/QMI8658/QMI8658.c" sim/fake_qmi8658.c sim/fixture_lines.c)
+target_compile_definitions(test_attitude PRIVATE RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(test_attitude PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
 rb_add_test(test_guihelpers "${RB_MAIN}/RB/RB02_GUIHelpers.c")
 rb_add_test(test_ems_parser "${RB_MAIN}/RB/RB04_NMEA_Parser.c" sim/fixture_lines.c)
 target_compile_definitions(test_ems_parser PRIVATE RB_ENABLE_EMS=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

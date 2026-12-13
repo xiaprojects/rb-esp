@@ -129,6 +129,27 @@ typedef enum {
 
 extern float AttitudeBalanceAlphaAerobatics;
 
+/*
+ * 1.7.4 Gyro bias calibration: windows of RB02_GYROCAL_WINDOW_MS are averaged
+ * and the first one in which the aircraft was not rotating becomes GyroBias
+ * (see RB02_GyroCal in RB02_AttitudeMath.h). maxWindows = 0 keeps trying until
+ * one is accepted; otherwise it gives up after that many, keeping the previous
+ * GyroBias. The sensor's hardware offset is no longer written.
+ */
+#include "RB02_AttitudeMath.h"
+typedef enum {
+    QMI8658_GYROCAL_EVENT_NONE = 0,
+    QMI8658_GYROCAL_EVENT_ACCEPTED, /* GyroBias updated */
+    QMI8658_GYROCAL_EVENT_REJECTED, /* a window was rejected, still trying */
+    QMI8658_GYROCAL_EVENT_GAVE_UP,  /* maxWindows rejected, GyroBias unchanged */
+} QMI8658_GyroCalEvent;
+#define QMI8658_GYROCAL_BOOT_WINDOWS 0   /* power on: until the aircraft is still */
+#define QMI8658_GYROCAL_MANUAL_WINDOWS 6 /* CAGE and the settings button: 30 s */
+void QMI8658_GyroCalibrationStart(uint16_t maxWindows);
+uint8_t QMI8658_GyroCalibrationActive(void);
+/* The last event since the previous call, and the window that produced it */
+QMI8658_GyroCalEvent QMI8658_GyroCalibrationTakeEvent(RB02_GyroCal *window);
+
 void QMI8658_Init(void);
 void QMI8658_Loop(void);
 void QMI8658_transmit(uint8_t addr, uint8_t data);

@@ -68,6 +68,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "madgwick.h"
+#include "RB02_AttitudeMath.h"
 #include "nvs.h"
 #include <math.h>
 #include "RB02_Config.h"
@@ -105,7 +106,8 @@ static uint8_t QMI8658_Present = 0;
 #define QMI8658_CTRL9_MAX_POLLS 100
 // 1.7.0 Aerobatic grade
 acc_scale_t acc_scale = ACC_RANGE_8G;
-gyro_scale_t gyro_scale = GYR_RANGE_128DPS;
+// 1.7.4 128 dps clipped aileron rolls: 512 dps is 0.016 dps per LSB, still well under the noise
+gyro_scale_t gyro_scale = GYR_RANGE_512DPS;
 acc_odr_t acc_odr = acc_odr_norm_30;
 gyro_odr_t gyro_odr = gyro_odr_norm_30;
 sensor_state_t sensor_state = sensor_default;
@@ -315,12 +317,79 @@ void QMI8658_Init(void)
 
     Madgwick_Init(sampleFreq, 1.0 - AttitudeBalanceAlpha);
 }
+/*
+ * 1.7.4 Gyro bias calibration, see QMI8658.h. Until 1.7.3 the boot calibration
+ * took 3 samples 0.5 s apart, with no check that the aircraft was still, and
+ * applied them twice: as GyroBias and as the sensor's hardware offset. Powered
+ * on with the engine running and taxiing, it put an 8 deg/s yaw bias into the
+ * 2026-12-12 flight.
+ */
+extern uint8_t DriverLoopMilliseconds;
+static RB02_GyroCal gyroCal;
+static uint8_t gyroCalActive = 0;
+static uint16_t gyroCalWindowsLeft = 0; // 0 = until accepted
+static QMI8658_GyroCalEvent gyroCalEvent = QMI8658_GYROCAL_EVENT_NONE;
+static RB02_GyroCal gyroCalLast;
+
+void QMI8658_GyroCalibrationStart(uint16_t maxWindows)
+{
+    uint16_t loopMs = DriverLoopMilliseconds > 0 ? DriverLoopMilliseconds : 1;
+    uint32_t samples = RB02_GYROCAL_WINDOW_MS / loopMs;
+    if (samples > 1000)
+        samples = 1000;
+    RB02_GyroCal_Start(&gyroCal, (uint16_t)samples);
+    gyroCalWindowsLeft = maxWindows;
+    gyroCalActive = 1;
+    gyroCalEvent = QMI8658_GYROCAL_EVENT_NONE;
+}
+
+uint8_t QMI8658_GyroCalibrationActive(void)
+{
+    return gyroCalActive;
+}
+
+QMI8658_GyroCalEvent QMI8658_GyroCalibrationTakeEvent(RB02_GyroCal *window)
+{
+    QMI8658_GyroCalEvent event = gyroCalEvent;
+    gyroCalEvent = QMI8658_GYROCAL_EVENT_NONE;
+    if (window != NULL)
+        *window = gyroCalLast;
+    return event;
+}
+
+static void gyroCalibrationStep(void)
+{
+    if (!gyroCalActive)
+        return;
+    RB02_GyroCalResult result = RB02_GyroCal_Add(&gyroCal, GyroFiltered.x, GyroFiltered.y, GyroFiltered.z);
+    if (result == RB02_GYROCAL_COLLECTING)
+        return;
+    gyroCalLast = gyroCal;
+    if (result == RB02_GYROCAL_ACCEPTED)
+    {
+        GyroBias.x = -gyroCal.mean[0];
+        GyroBias.y = -gyroCal.mean[1];
+        GyroBias.z = -gyroCal.mean[2];
+        gyroCalActive = 0;
+        gyroCalEvent = QMI8658_GYROCAL_EVENT_ACCEPTED;
+        return;
+    }
+    // Rejected: the previous bias stays, try the next window
+    gyroCalEvent = QMI8658_GYROCAL_EVENT_REJECTED;
+    if (gyroCalWindowsLeft > 0 && --gyroCalWindowsLeft == 0)
+    {
+        gyroCalActive = 0;
+        gyroCalEvent = QMI8658_GYROCAL_EVENT_GAVE_UP;
+    }
+}
+
 void QMI8658_Loop(void)
 {
     if (!QMI8658_Present)
         return;
     getAccelerometer();
     getGyroscope();
+    gyroCalibrationStep();
     getAttitude();
     getGFactor();
 }
@@ -440,7 +509,7 @@ void setAccLPF(lpf_t lpf)
     if (sensor_state != sensor_default)
     {
         uint8_t ctrl5 = QMI8658_receive(QMI8658_CTRL5);
-        ctrl5 &= !QMI8658_ALPF_MASK;
+        ctrl5 &= ~QMI8658_ALPF_MASK;
         ctrl5 |= lpf << QMI8658_ALPF_OFFSET;
         ctrl5 |= 0x01; // turn on acc low pass filter
         QMI8658_transmit(QMI8658_CTRL5, ctrl5);
@@ -457,7 +526,7 @@ void setGyroLPF(lpf_t lpf)
     if (sensor_state != sensor_default)
     {
         uint8_t ctrl5 = QMI8658_receive(QMI8658_CTRL5);
-        ctrl5 &= !QMI8658_GLPF_MASK;
+        ctrl5 &= ~QMI8658_GLPF_MASK;
         ctrl5 |= lpf << QMI8658_GLPF_OFFSET;
         ctrl5 |= 0x10; // turn on gyro low pass filter
         QMI8658_transmit(QMI8658_CTRL5, ctrl5);
@@ -627,9 +696,12 @@ void getGyroscope(void)
     Gyro.y = Gyro.y * gyroScales;
     Gyro.z = Gyro.z * gyroScales;
 
-    GyroFilteredWithoutPanelAlignment.x = (FilterMoltiplierGyro * GyroFiltered.x + Gyro.x) / (FilterMoltiplierGyro + 1.0);
-    GyroFilteredWithoutPanelAlignment.y = (FilterMoltiplierGyro * GyroFiltered.y + Gyro.y) / (FilterMoltiplierGyro + 1.0);
-    GyroFilteredWithoutPanelAlignment.z = (FilterMoltiplierGyro * GyroFiltered.z + Gyro.z) / (FilterMoltiplierGyro + 1.0);
+    // 1.7.4 The previous value is the unaligned one: feeding back the aligned
+    // GyroFiltered applied the panel alignment once per sample, so a 5 degree
+    // alignment tilted the gyro axes by about 5 * (FilterMoltiplierGyro + 1)
+    GyroFilteredWithoutPanelAlignment.x = (FilterMoltiplierGyro * GyroFilteredWithoutPanelAlignment.x + Gyro.x) / (FilterMoltiplierGyro + 1.0);
+    GyroFilteredWithoutPanelAlignment.y = (FilterMoltiplierGyro * GyroFilteredWithoutPanelAlignment.y + Gyro.y) / (FilterMoltiplierGyro + 1.0);
+    GyroFilteredWithoutPanelAlignment.z = (FilterMoltiplierGyro * GyroFilteredWithoutPanelAlignment.z + Gyro.z) / (FilterMoltiplierGyro + 1.0);
 
     IMUdata aS;
     IMUdata aB_out;
@@ -665,20 +737,9 @@ void getGFactor(void)
         58° -> 1.7G
         60° -> 2G
     */
-#define AttitudeBalanceAlphaAerobaticsGFactorThreshold 2.0
-#define AttitudeBalanceAlphaAerobaticsGFactorLowPassFilter 6
-    // Low pass filter to avoid turbolence and be sure you are under continuous Gs before switch to aerobatic mode, then switch to a more responsive filter to be more reactive to G changes
-    static float GFactorLowPassFilter = 0;
-
-    GFactorLowPassFilter = (GFactorLowPassFilter * (AttitudeBalanceAlphaAerobaticsGFactorLowPassFilter - 1) + GFactor) / AttitudeBalanceAlphaAerobaticsGFactorLowPassFilter;
-
-    if(GFactorLowPassFilter > AttitudeBalanceAlphaAerobaticsGFactorThreshold)
-    {
-        AttitudeBalanceAlphaAerobatics = 1.0;
-    } else {
-        float attitudeFactor = (1.0-AttitudeBalanceAlpha) / AttitudeBalanceAlphaAerobaticsGFactorThreshold;
-        AttitudeBalanceAlphaAerobatics = AttitudeBalanceAlpha+GFactorLowPassFilter*attitudeFactor;
-    }
+    // 1.7.4 The accelerometer trust (AttitudeBalanceAlphaAerobatics) is set in
+    // getAttitude(), see RB02_Att_AlphaForLoad(). Until 1.7.3 it was set here
+    // and grew as the load fell: highest at 0 g, the top of a manoeuvre.
 
     if (AccelFiltered.x < 0)
     {
@@ -814,11 +875,25 @@ void getAttitude(void)
         float gx_rad = (GyroFiltered.x + GyroBias.x) * DEG2RAD;
         // No interference between axis but Q output Roll and Pitch output are swapped
 
-        Madgwick_UpdateIMU(gy_rad, gz_rad, gx_rad,
-                           AccelFiltered.y - GPSLateralYAcceleration,                // ROLL
-                           AccelFiltered.z - GPSAccelerationForAttitudeCompensation, // PITCH
-                           AccelFiltered.x                                           // YAW
-        );
+        // 1.7.4 The GPS accelerations are horizontal, along and across the track:
+        // rotate them into the body with the current estimate. Until 1.7.3 the
+        // lateral one was taken off the lateral axis, right only with wings
+        // level: in a 60 degree coordinated turn it is mostly on the vertical axis,
+        // and the filter saw a 1.3 g sideways gravity.
+        float qNow[4] = {q0, q1, q2, q3};
+        float gpsBody[3];
+        RB02_Att_GpsCompensation(qNow, GPSAccelerationForAttitudeCompensation, GPSLateralYAcceleration, gpsBody);
+        float ax = AccelFiltered.y - gpsBody[0]; // right wing
+        float ay = AccelFiltered.z - gpsBody[1]; // nose
+        float az = AccelFiltered.x - gpsBody[2]; // up
+
+        // Trust the accelerometer only while it reads about 1 g once the GPS
+        // accelerations are removed. Low passed against turbulence.
+        static float loadFactor = 1.0f;
+        loadFactor = (loadFactor * 5.0f + sqrtf(ax * ax + ay * ay + az * az)) / 6.0f;
+        AttitudeBalanceAlphaAerobatics = RB02_Att_AlphaForLoad(loadFactor, AttitudeBalanceAlpha);
+
+        Madgwick_UpdateIMU(gy_rad, gz_rad, gx_rad, ax, ay, az);
 
         // Official setup not working
         /*
@@ -893,19 +968,23 @@ void getAttitude(void)
                    updated_yaw * RAD2DEG);
         }
         //  3. Get Euler angles
-        // Roll and Pitch are swapped
-        Madgwick_GetEuler(&AttitudePitch, &AttitudeRoll, &AttitudeYaw);
-        // Madgwick_GetEuler(&AttitudeRoll, &AttitudePitch, &AttitudeYaw);
+        // 1.7.4 Aviation order: heading, pitch, roll. Pitch in [-90, 90] and
+        // roll in (-180, 180]. Madgwick_GetEuler() decomposes heading, roll,
+        // pitch in this axis mapping: roll stopped at 90 and inverted flight
+        // was sent as pitch beyond 90.
+        float qRaw[4] = {q0, q1, q2, q3};
+        float rawPitch, rawRoll;
+        RB02_Att_EulerAviation(qRaw, &rawPitch, &rawRoll, &AttitudeYaw);
 
         static float prev_yaw = 0;
         float yaw_rate_dps = unwrapAngle(prev_yaw, AttitudeYaw) / invSampleFreq;
         prev_yaw = AttitudeYaw;
         AttitudeYawDegreePerSecond = YAW_RATE_SMOOTHING_ALPHA * yaw_rate_dps + (1.0f - YAW_RATE_SMOOTHING_ALPHA) * AttitudeYawDegreePerSecond;
-        static float LastAttitudeRoll = 0;
-        static float LastAttitudePitch = 0;
-        AttitudeRoll = (LastAttitudeRoll * FilterMoltiplierOutput + (AttitudeRoll)) / (FilterMoltiplierOutput + 1);
-        AttitudePitch = (LastAttitudePitch * FilterMoltiplierOutput + AttitudePitch) / (FilterMoltiplierOutput + 1);
-        LastAttitudeRoll = AttitudeRoll;
-        LastAttitudePitch = AttitudePitch;
+        // 1.7.4 Output filter on the quaternion: averaging the angles swept
+        // the long way round when roll crossed 180
+        static float qOutput[4] = {0, 0, 0, 0};
+        float outputYaw;
+        RB02_Att_SmoothQuaternion(qOutput, qRaw, FilterMoltiplierOutput);
+        RB02_Att_EulerAviation(qOutput, &AttitudePitch, &AttitudeRoll, &outputYaw);
     }
 }

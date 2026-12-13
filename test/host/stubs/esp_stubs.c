@@ -70,3 +70,10 @@ void    SC16IS750_FIFOSetTriggerLevel(SC16IS750_t *dev, uint8_t channel, uint8_t
 uint8_t SC16IS750_FIFOAvailableData(SC16IS750_t *dev, uint8_t channel) { (void)dev; (void)channel; return 0; }
 int     SC16IS750_ReadByte(SC16IS750_t *dev, uint8_t channel) { (void)dev; (void)channel; return -1; }
 void    SC16IS750_EnableRs485(SC16IS750_t *dev, uint8_t channel, uint8_t invert) { (void)dev; (void)channel; (void)invert; }
+
+/* ---- NVS: always empty -------------------------------------------------- */
+#include "nvs.h"
+esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *handle) { (void)name; (void)mode; (void)handle; return ESP_ERR_NVS_NOT_FOUND; }
+esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *out) { (void)handle; (void)key; (void)out; return ESP_ERR_NVS_NOT_FOUND; }
+void nvs_close(nvs_handle_t handle) { (void)handle; }
+const char *esp_err_to_name(esp_err_t code) { return code == ESP_OK ? "ESP_OK" : "ESP_ERR"; }
