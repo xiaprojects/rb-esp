@@ -75,6 +75,10 @@
 #include "RB05_Traffic.h"
 #endif
 
+#ifdef RB_ENABLE_TRK
+#include "RB02_HeadingSource.h"
+#endif
+
 #ifdef RB_ENABLE_CONSOLE
 void RB02_Console_AppendLog(uint8_t sourceId,uint8_t logLevel,const char *string);
 #endif
@@ -156,7 +160,9 @@ typedef struct
     lv_obj_t *Screen_Track_TrackSource;
     lv_obj_t *Screen_Track_TrackText;
     lv_obj_t *parent;
+    // Mirrors headingSource.gyroCorrection: the radar reads it
     int16_t AttitudeYawCorrection;
+    RB02_HeadingSource headingSource;
 } RB02_Gyro;
 #endif
 

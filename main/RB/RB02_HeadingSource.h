@@ -1,0 +1,113 @@
+/**
+ * This file is part of RB.
+ *
+ * Copyright (C) 2026 XIAPROJECTS SRL
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * RB02_HeadingSource.h
+ * The TRK screen's heading source: MAG (magnetometer), TRK (GPS track) or GYR
+ * (directional gyro), chosen by the pilot with a centre tap. Pure C, no LVGL:
+ * the screen asks Update() what to draw. Host tested (test/host/test_compass.c).
+ *
+ * - The centre tap cycles MAG -> TRK -> GYR -> MAG (TRK -> GYR -> TRK on a
+ *   build without RB_ENABLE_MAG).
+ * - A source that cannot give a heading shows "---" and says why in the label.
+ *   There is no automatic fall-back: the pilot chose it.
+ * - Entering GYR sets the gyro correction so the card continues from the value
+ *   shown last, with no jump. N/S +-10 act only in GYR.
+ * - The choice is stored (the caller writes Mode to NVS) and restored at boot.
+ *   Nothing stored: MAG if a calibrated chip answered at boot, otherwise TRK
+ *   (a NONTOUCH build without the knob can neither change the source nor
+ *   reach Settings, so it must not start on a MAG that cannot show anything).
+ * TRK is true and MAG is magnetic; the RB-02 has no variation model, and the
+ * labels say which one is shown.
+ */
+#ifndef RB02_HEADING_SOURCE_H
+#define RB02_HEADING_SOURCE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum
+{
+    RB02_HDG_SRC_MAG = 0,
+    RB02_HDG_SRC_TRK = 1,
+    RB02_HDG_SRC_GYR = 2,
+} RB02_HeadingSourceMode;
+
+/* What NVS holds before the pilot has chosen */
+#define RB02_HDG_SRC_UNSET 0xFF
+/* Minimum ground speed for a GPS track, km/h (as the screen always did) */
+#define RB02_HDG_TRK_MIN_SPEED_KMH 5.0f
+/* N/S step in GYR, degrees */
+#define RB02_HDG_GYR_STEP 10
+
+typedef enum
+{
+    RB02_HDG_OK = 0,
+    RB02_HDG_MAG_NO_CHIP,
+    RB02_HDG_MAG_NOT_CAL,
+    RB02_HDG_MAG_INVALID,
+    RB02_HDG_TRK_NO_FIX,
+    RB02_HDG_TRK_SLOW,
+} RB02_HeadingReason;
+
+typedef struct
+{
+    /* MAG */
+    bool magChipPresent;
+    bool magCalibrated;
+    bool magValid;
+    float magHeading;
+    /* TRK */
+    bool gpsValid;
+    float gpsSpeedKmh;
+    float gpsTrack;
+    /* GYR: the gyro's own heading, -AttitudeYaw (arbitrary origin) */
+    float gyroYaw;
+} RB02_HeadingInputs;
+
+typedef struct
+{
+    RB02_HeadingSourceMode mode;
+    bool magBuilt;
+    /* Added to gyroYaw in GYR. The firmware mirrors it to
+     * ui.Gyro.AttitudeYawCorrection, which the radar reads. */
+    int16_t gyroCorrection;
+    bool haveLastShown;
+    int16_t lastShown;
+} RB02_HeadingSource;
+
+typedef struct
+{
+    bool valid;            /* false: draw "---", leave the card where it is */
+    int16_t heading;       /* [0, 360) when valid */
+    RB02_HeadingReason reason;
+    const char *label;     /* for Screen_Track_TrackSource */
+} RB02_HeadingDisplay;
+
+/* storedMode: the NVS byte (RB02_HDG_SRC_UNSET if none). magChipAtBoot: a chip
+ * answered the boot probe and a calibration is stored. */
+void RB02_HeadingSource_Init(RB02_HeadingSource *s, bool magBuilt, uint8_t storedMode, bool magChipAtBoot);
+/* Centre tap. Returns the new mode, for the caller to store. */
+RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB02_HeadingInputs *in);
+/* N/S: +-RB02_HDG_GYR_STEP. Only in GYR; returns false otherwise. */
+bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta);
+/* What to draw now. Records the value shown, and in TRK keeps the gyro
+ * correction aligned to the GPS track, as the screen always did. */
+RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_HeadingInputs *in);
+const char *RB02_HeadingSource_ModeName(RB02_HeadingSourceMode mode);
+const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingReason reason);
+
+#endif

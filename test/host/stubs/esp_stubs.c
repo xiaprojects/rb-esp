@@ -71,9 +71,90 @@ uint8_t SC16IS750_FIFOAvailableData(SC16IS750_t *dev, uint8_t channel) { (void)d
 int     SC16IS750_ReadByte(SC16IS750_t *dev, uint8_t channel) { (void)dev; (void)channel; return -1; }
 void    SC16IS750_EnableRs485(SC16IS750_t *dev, uint8_t channel, uint8_t invert) { (void)dev; (void)channel; (void)invert; }
 
-/* ---- NVS: always empty -------------------------------------------------- */
+/* ---- NVS ----------------------------------------------------------------
+ * Empty by default: nvs_open() fails, so firmware keeps its compiled-in
+ * defaults, as on a device that was never configured. A test that needs values
+ * to persist calls host_stub_nvs_reset(1): then it is an in-memory store of a
+ * few keys (one namespace), which survives until the next reset, as flash
+ * survives a reboot. */
 #include "nvs.h"
-esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *handle) { (void)name; (void)mode; (void)handle; return ESP_ERR_NVS_NOT_FOUND; }
-esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *out) { (void)handle; (void)key; (void)out; return ESP_ERR_NVS_NOT_FOUND; }
+#include <string.h>
+#define FAKE_NVS_KEYS 16
+#define FAKE_NVS_VALUE 128
+static struct { char key[16]; uint8_t data[FAKE_NVS_VALUE]; size_t len; int used; } fake_nvs[FAKE_NVS_KEYS];
+static int fake_nvs_enabled = 0;
+static int fake_nvs_writes = 0;
+void host_stub_nvs_reset(int enabled)
+{
+    memset(fake_nvs, 0, sizeof(fake_nvs));
+    fake_nvs_enabled = enabled;
+    fake_nvs_writes = 0;
+}
+int host_stub_nvs_writes(void) { return fake_nvs_writes; }
+static int fake_nvs_find(const char *key)
+{
+    for (int i = 0; i < FAKE_NVS_KEYS; i++)
+        if (fake_nvs[i].used && strncmp(fake_nvs[i].key, key, sizeof(fake_nvs[i].key)) == 0)
+            return i;
+    return -1;
+}
+static esp_err_t fake_nvs_get(const char *key, void *out, size_t *len)
+{
+    int i = fake_nvs_find(key);
+    if (i < 0)
+        return ESP_ERR_NVS_NOT_FOUND;
+    if (*len < fake_nvs[i].len)
+        return ESP_ERR_NVS_INVALID_LENGTH;
+    memcpy(out, fake_nvs[i].data, fake_nvs[i].len);
+    *len = fake_nvs[i].len;
+    return ESP_OK;
+}
+static esp_err_t fake_nvs_set(const char *key, const void *in, size_t len)
+{
+    if (strlen(key) > 15 || len > FAKE_NVS_VALUE)
+        return ESP_ERR_NVS_INVALID_LENGTH; /* real NVS keys are at most 15 characters */
+    int i = fake_nvs_find(key);
+    for (int j = 0; i < 0 && j < FAKE_NVS_KEYS; j++)
+        if (!fake_nvs[j].used)
+            i = j;
+    if (i < 0)
+        return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
+    fake_nvs[i].used = 1;
+    strncpy(fake_nvs[i].key, key, sizeof(fake_nvs[i].key) - 1);
+    memcpy(fake_nvs[i].data, in, len);
+    fake_nvs[i].len = len;
+    fake_nvs_writes++;
+    return ESP_OK;
+}
+esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *handle)
+{
+    (void)name; (void)mode;
+    if (!fake_nvs_enabled)
+        return ESP_ERR_NVS_NOT_FOUND;
+    *handle = 1;
+    return ESP_OK;
+}
+esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *out)
+{
+    (void)handle;
+    size_t len = 1;
+    return fake_nvs_enabled ? fake_nvs_get(key, out, &len) : ESP_ERR_NVS_NOT_FOUND;
+}
+esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value)
+{
+    (void)handle;
+    return fake_nvs_enabled ? fake_nvs_set(key, &value, 1) : ESP_ERR_NVS_NOT_FOUND;
+}
+esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out, size_t *length)
+{
+    (void)handle;
+    return fake_nvs_enabled ? fake_nvs_get(key, out, length) : ESP_ERR_NVS_NOT_FOUND;
+}
+esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *value, size_t length)
+{
+    (void)handle;
+    return fake_nvs_enabled ? fake_nvs_set(key, value, length) : ESP_ERR_NVS_NOT_FOUND;
+}
+esp_err_t nvs_commit(nvs_handle_t handle) { (void)handle; return fake_nvs_enabled ? ESP_OK : ESP_ERR_NVS_NOT_FOUND; }
 void nvs_close(nvs_handle_t handle) { (void)handle; }
 const char *esp_err_to_name(esp_err_t code) { return code == ESP_OK ? "ESP_OK" : "ESP_ERR"; }

@@ -188,6 +188,14 @@
 #define RB_ENABLE_IAS 1      // $RBAIR carries the indicated air speed
 #endif
 
+// RB-02 magnetic compass: an external I2C magnetometer (MMC5883MA @0x30, QMC5883P @0x2C, main/Magnetometer/),
+// MAG on the TRK screen, Settings -> Compass. Core in RB02_Compass.c, procedure in docs/compass-calibration.md
+//#define RB_ENABLE_MAG 1
+#if defined(RB_ENABLE_MAG) && (!defined(RB_ENABLE_TRK) || defined(RB_ENABLE_SLAVE_DEVICE))
+// The heading is shown on the TRK screen, and an RB-09 reads no local sensor
+#undef RB_ENABLE_MAG
+#endif
+
 
 //#define RB_ENABLE_REMOTE_BUTTONS 1
 #ifdef RB_ENABLE_REMOTE_BUTTONS

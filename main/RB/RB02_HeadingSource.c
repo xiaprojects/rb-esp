@@ -1,0 +1,178 @@
+/**
+ * This file is part of RB.
+ *
+ * Copyright (C) 2026 XIAPROJECTS SRL
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * RB02_HeadingSource.c
+ * The TRK screen's MAG / TRK / GYR state machine. See RB02_HeadingSource.h.
+ */
+#include "RB02_HeadingSource.h"
+#include <math.h>
+
+static int16_t wrap360(long v)
+{
+    v %= 360;
+    if (v < 0)
+        v += 360;
+    return (int16_t)v;
+}
+
+static int16_t wrap180(long v)
+{
+    v = wrap360(v);
+    if (v > 180)
+        v -= 360;
+    return (int16_t)v;
+}
+
+static int16_t gyro_heading(const RB02_HeadingSource *s, const RB02_HeadingInputs *in)
+{
+    return wrap360(lroundf(in->gyroYaw + (float)s->gyroCorrection));
+}
+
+void RB02_HeadingSource_Init(RB02_HeadingSource *s, bool magBuilt, uint8_t storedMode, bool magChipAtBoot)
+{
+    *s = (RB02_HeadingSource){0};
+    s->magBuilt = magBuilt;
+    switch (storedMode)
+    {
+    case RB02_HDG_SRC_MAG:
+        s->mode = magBuilt ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_TRK;
+        break;
+    case RB02_HDG_SRC_TRK:
+    case RB02_HDG_SRC_GYR:
+        s->mode = (RB02_HeadingSourceMode)storedMode;
+        break;
+    default:
+        s->mode = (magBuilt && magChipAtBoot) ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_TRK;
+        break;
+    }
+}
+
+RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
+{
+    switch (s->mode)
+    {
+    case RB02_HDG_SRC_MAG:
+        s->mode = RB02_HDG_SRC_TRK;
+        break;
+    case RB02_HDG_SRC_TRK:
+        s->mode = RB02_HDG_SRC_GYR;
+        /* Continue from what the pilot was looking at: no jump */
+        if (s->haveLastShown)
+            s->gyroCorrection = wrap180(lroundf((float)s->lastShown - in->gyroYaw));
+        break;
+    case RB02_HDG_SRC_GYR:
+    default:
+        s->mode = s->magBuilt ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_TRK;
+        break;
+    }
+    return s->mode;
+}
+
+bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta)
+{
+    if (s->mode != RB02_HDG_SRC_GYR)
+        return false;
+    s->gyroCorrection = wrap180((long)s->gyroCorrection + delta);
+    return true;
+}
+
+RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
+{
+    RB02_HeadingDisplay d = {0};
+    d.reason = RB02_HDG_OK;
+    switch (s->mode)
+    {
+    case RB02_HDG_SRC_MAG:
+        if (!in->magChipPresent)
+            d.reason = RB02_HDG_MAG_NO_CHIP;
+        else if (!in->magCalibrated)
+            d.reason = RB02_HDG_MAG_NOT_CAL;
+        else if (!in->magValid || isnan(in->magHeading))
+            d.reason = RB02_HDG_MAG_INVALID;
+        else
+            d.heading = wrap360(lroundf(in->magHeading));
+        break;
+    case RB02_HDG_SRC_TRK:
+        if (!in->gpsValid)
+            d.reason = RB02_HDG_TRK_NO_FIX;
+        else if (!(in->gpsSpeedKmh > RB02_HDG_TRK_MIN_SPEED_KMH))
+            d.reason = RB02_HDG_TRK_SLOW;
+        else
+        {
+            d.heading = wrap360(lroundf(in->gpsTrack));
+            /* Keep the gyro aligned to the track, as the screen always did */
+            s->gyroCorrection = wrap180(lroundf(in->gpsTrack - in->gyroYaw));
+        }
+        break;
+    case RB02_HDG_SRC_GYR:
+    default:
+        d.heading = gyro_heading(s, in);
+        break;
+    }
+    d.valid = (d.reason == RB02_HDG_OK);
+    if (d.valid)
+    {
+        s->lastShown = d.heading;
+        s->haveLastShown = true;
+    }
+    d.label = RB02_HeadingSource_Label(s->mode, d.reason);
+    return d;
+}
+
+const char *RB02_HeadingSource_ModeName(RB02_HeadingSourceMode mode)
+{
+    switch (mode)
+    {
+    case RB02_HDG_SRC_MAG:
+        return "MAG";
+    case RB02_HDG_SRC_TRK:
+        return "TRK";
+    case RB02_HDG_SRC_GYR:
+        return "GYR";
+    }
+    return "?";
+}
+
+const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingReason reason)
+{
+    switch (reason)
+    {
+    case RB02_HDG_MAG_NO_CHIP:
+        return "MAG NO CHIP";
+    case RB02_HDG_MAG_NOT_CAL:
+        return "MAG NOT CAL";
+    case RB02_HDG_MAG_INVALID:
+        return "MAG INVALID";
+    case RB02_HDG_TRK_NO_FIX:
+        return "GPS TRACK NO FIX";
+    case RB02_HDG_TRK_SLOW:
+        return "GPS TRACK SLOW";
+    case RB02_HDG_OK:
+    default:
+        break;
+    }
+    switch (mode)
+    {
+    case RB02_HDG_SRC_MAG:
+        return "MAG";
+    case RB02_HDG_SRC_TRK:
+        return "GPS TRACK";
+    case RB02_HDG_SRC_GYR:
+    default:
+        return "GYRO";
+    }
+}

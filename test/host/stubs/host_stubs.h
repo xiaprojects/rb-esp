@@ -29,3 +29,8 @@ void host_stub_lvgl_reset(void);
 void host_stub_lvgl_set_resolution(int16_t w, int16_t h);
 /* Number of objects created since the last reset. */
 size_t host_stub_lvgl_object_count(void);
+
+/* NVS: 0 = empty and unwritable (the default), 1 = an in-memory store, cleared */
+void host_stub_nvs_reset(int enabled);
+/* Values written since the last reset */
+int host_stub_nvs_writes(void);

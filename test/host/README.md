@@ -32,6 +32,7 @@ the same dialect ESP-IDF uses).
 | `test_ec11`       | `RB/RB02_NavCore.c`      | EC11 rotary encoder state machine and EC11→touch mapping |
 | `test_traffic`    | `RB/RB05_FlarmParser.c`, `RB/RB05_Traffic.c`, `RB/RB05_Radar.c` | FLARM / ADS-B traffic: sentence → store → traffic list and radar screens |
 | `test_gps`        | `RB/RB02.c` (GPS section only), `RB/RB02_GUIHelpers.c` | `$GPRMC` / `$GPGGA` → `NMEA_DATA`, auto-QNH, attitude compensation, replayed receiver session |
+| `test_compass`    | `RB/RB02_Compass.c`, `RB/RB02_HeadingSource.c`, `RB/RB02_CompassStore.c`, `Magnetometer/*.c` | RB-02 magnetic compass: heading against RB-01's golden values, in-flight calibration fit, sample gate on a recorded I2C fault, the TRK screen's MAG / TRK / GYR choice, NVS, the MMC5883MA / QMC5883P drivers on a scripted bus |
 
 Tests named `test_known_issue_*` document firmware defects found while writing
 the suite. They `TEST_IGNORE` themselves while the defect is present and become
@@ -80,6 +81,47 @@ and recorded in each header):
 The logged gyro is filtered and aligned already, and still carries the
 -3.7 deg/s yaw offset the 1.7.3 boot calibration wrote into the sensor; the
 wingover replay takes that off and says why.
+
+## Compass
+
+`test_compass` tests the RB-02 compass without a chip. The procedure it checks is in
+`docs/compass-calibration.md`, and the plan in `docs/tech-debt/rb02-compass-port.md`.
+
+Fixtures: three RB-01 flights of I-RVDX, from roastbeef
+(`docs/tech-debt/rb02-compass-port/fixtures/`). Each row is one second: a QMC5883P reading in
+the chip frame (about mG, the output of a 20 Hz 7/8 EWMA), the RB-01 pitch and roll, GPS
+track and speed, and `ref_heading_deg`, the heading roastbeef's `common.HeadingFromMagQ`
+computes for that row with I-RVDX's calibration.
+
+| File | Rows | What it is |
+|---|---|---|
+| `fixtures/mag_20261114_leg1.csv` | 980 | 10:40-10:56Z, E/SE, turns; 10:49:23 rolls -77, -154, +57 in 3 s |
+| `fixtures/mag_20261114_leg2.csv` | 663 | 12:08-12:19Z, NW cruise |
+| `fixtures/mag_20261128_flight.csv` | 1806 | 11:51-12:21Z. I2C corruption 12:10-12:13:25 (heading jumps of 15-43 deg), then the bus hangs: from 12:13:25.68Z to the end every value repeats |
+
+What the suite checks:
+
+* **Golden:** the core gives `ref_heading_deg` on all 3449 rows (worst 0.005 deg, the test
+  allows 0.1). Synthetic fields: N/E/S/W read 0/90/180/270 (the atan2 sign), tilt
+  compensation in bank and pitch, the 24 mountings are distinct rotations.
+* **Calibration:** a simulated procedure (360 deg left and right at 30 deg of bank, on the
+  I-RVDX field) is fitted back to within 1 uT on X/Y and 3 uT on Z. A fit on real leg 1
+  keeps leg 2's level cruise within 2 deg of I-RVDX's own calibration against the GPS
+  track. Straight cruise, ground samples, one turn only, and noise are refused.
+* **Gate:** frozen vector (40 reads), stuck axis (60), spike hold and time-out, the heading
+  jump check. The 28 Nov flight is rebuilt at 20 Hz with the corrupted raw samples put back
+  (a row off its neighbours by D was one raw sample off by 8 D). The card moves 22.5 deg
+  without the gate and under 1 deg with it, and the bus hang makes MAG invalid within 2 s.
+  The two clean legs replay at 20 Hz with no drop.
+* **TRK screen:** the centre tap cycle, `---` and the reason for each source, entering GYR
+  with no jump, N/S in GYR only, the choice round-tripped through NVS.
+* **Drivers** on `sim/fake_mag_bus.c` (a register file per address, a write log, transfer
+  counts, a fail switch): probe by ID without writes, init sequences, byte order, sign, uT
+  scaling, the MMC5883MA SET pulse every 600 samples. In the registry, a dead chip costs one
+  transfer per loop until it is given up, then none until the 5 s re-probe.
+
+The suite is pure C and builds on every `BuildMachine.h`. `RB_TEST_VERBOSE=1` prints the
+figures behind each check.
 
 ## Simulating traffic input
 
@@ -267,7 +309,10 @@ they pin were undefined behaviour rather than wrong output.
 * `stubs/include/` shadows the ESP-IDF, FreeRTOS, driver and LVGL headers. It is
   placed first on the include path. Real project headers (`sc16is750.h`,
   `RB02_Config.h`, …) are used as-is; only the thin HAL underneath is faked.
-* `stubs/esp_stubs.c` / `stubs/lvgl_stubs.c` hold the fake implementations.
+* `stubs/esp_stubs.c` / `stubs/lvgl_stubs.c` hold the fake implementations. NVS is
+  empty by default (`nvs_open()` fails, as on a device never configured).
+  `host_stub_nvs_reset(1)` turns it into an in-memory store, for a test that needs a
+  setting to survive a "reboot".
   `stubs/host_stubs.h` is the test-facing control API (fake clock for
   `esp_timer_get_time()`, last `lv_label_set_text()` string, …).
 * `main/RB/BuildMachine.h` is included by the firmware headers and must exist;

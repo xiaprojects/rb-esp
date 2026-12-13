@@ -31,4 +31,9 @@
 #ifdef RB_ENABLE_TRK
 lv_obj_t *RB02_Gyro_CreateScreen(lv_obj_t *parent);
 void RB02_Gyro_Tick(RB02_Gyro *gyroStatus);
+// Centre tap: MAG -> GPS TRACK -> GYRO (RB02_HeadingSource.c), stored in NVS
+void RB02_Gyro_Touch_Center(RB02_Gyro *gyroStatus);
+// N/S: +-10 degrees, in GYRO only
+void RB02_Gyro_Touch_N(RB02_Gyro *gyroStatus);
+void RB02_Gyro_Touch_S(RB02_Gyro *gyroStatus);
 #endif

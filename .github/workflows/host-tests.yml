@@ -63,7 +63,7 @@ jobs:
       - name: Check every suite was enabled
         run: |
           missing=0
-          for t in test_madgwick test_guihelpers test_ems_parser test_ec11 test_traffic test_gps test_slave; do
+          for t in test_madgwick test_guihelpers test_ems_parser test_ec11 test_traffic test_gps test_slave test_compass; do
             if [ ! -x "build/host-tests/$t" ]; then
               echo "::error title=Suite not built::$t"
               missing=1

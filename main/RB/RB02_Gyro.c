@@ -29,6 +29,11 @@
 #ifdef RB_ENABLE_TRK
 
 #include "RB02_GUIHelpers.h"
+#include "RB02_HeadingSource.h"
+#include "RB02_CompassStore.h"
+#ifdef RB_ENABLE_MAG
+#include "RB02_CompassService.h"
+#endif
 #include <stdio.h>
 // Gyro
 #include "RoundGyro.c"
@@ -90,6 +95,23 @@ lv_obj_t *RB02_Gyro_CreateScreen(lv_obj_t *parent)
         singletonConfig()->ui.Gyro.Screen_Track_TrackSource = label;
     }
 
+    // The pilot's last choice of MAG / GPS TRACK / GYRO. The drivers were probed before the screens are built.
+    {
+        bool magBuilt = false;
+        bool magAtBoot = false;
+#ifdef RB_ENABLE_MAG
+        RB02_CompassSnapshot compass;
+        RB02_CompassService_Snapshot(&compass);
+        magBuilt = true;
+        // MAG by default only if it can show a heading: a NONTOUCH build without the knob cannot
+        // change the source nor reach Settings to calibrate
+        magAtBoot = compass.chipDetectedAtBoot && compass.settings.cal.valid;
+#endif
+        RB02_HeadingSource_Init(&singletonConfig()->ui.Gyro.headingSource, magBuilt,
+                                RB02_CompassStore_LoadHeadingSource(), magAtBoot);
+        singletonConfig()->ui.Gyro.headingSource.gyroCorrection = singletonConfig()->ui.Gyro.AttitudeYawCorrection;
+    }
+
     if (true)
     {
         lv_obj_t *label = lv_label_create(parent);
@@ -123,14 +145,53 @@ void RB02_Gyro_MoveNumber(lv_obj_t *item, int16_t degree, uint8_t distance)
 }
 
 extern float AttitudeYaw;
+extern uint8_t Operative_GPS;
+
+static void RB02_Gyro_Inputs(RB02_HeadingInputs *in)
+{
+    *in = (RB02_HeadingInputs){0};
+#ifdef RB_ENABLE_MAG
+    RB02_CompassSnapshot compass;
+    RB02_CompassService_Snapshot(&compass);
+    in->magChipPresent = compass.chipPresent;
+    in->magCalibrated = compass.settings.cal.valid;
+    in->magValid = compass.valid;
+    in->magHeading = compass.heading;
+#endif
+#ifdef RB_ENABLE_GPS
+    in->gpsValid = Operative_GPS != 0;
+    in->gpsSpeedKmh = singletonConfig()->NMEA_DATA.speed;
+    in->gpsTrack = singletonConfig()->NMEA_DATA.cog;
+#endif
+    in->gyroYaw = -AttitudeYaw;
+}
 
 void RB02_Gyro_Tick(RB02_Gyro *gyroStatus)
 {
-    static int16_t lastCOG = -1;
-    int16_t COG = -AttitudeYaw + gyroStatus->AttitudeYawCorrection;
-    if (COG < 0)
-        COG = COG + 360;
-    COG = COG % 360;
+    static int16_t lastCOG = -2; // -1: showing "---"
+    static const char *lastLabel = NULL;
+    RB02_HeadingInputs in;
+    RB02_Gyro_Inputs(&in);
+    RB02_HeadingDisplay d = RB02_HeadingSource_Update(&gyroStatus->headingSource, &in);
+    // The radar reads the gyro correction from here
+    gyroStatus->AttitudeYawCorrection = gyroStatus->headingSource.gyroCorrection;
+
+    if (d.label != lastLabel)
+    {
+        lastLabel = d.label;
+        lv_label_set_text(gyroStatus->Screen_Track_TrackSource, d.label);
+    }
+    if (!d.valid)
+    {
+        // No heading from the chosen source: "---", and the card stays where it is
+        if (lastCOG != -1)
+        {
+            lastCOG = -1;
+            lv_label_set_text(gyroStatus->Screen_Track_TrackText, "---");
+        }
+        return;
+    }
+    int16_t COG = d.heading;
     if (COG != lastCOG)
     {
         lastCOG = COG;
@@ -143,6 +204,29 @@ void RB02_Gyro_Tick(RB02_Gyro *gyroStatus)
         snprintf(buf, sizeof(buf), "%d°", COG);
         lv_label_set_text(gyroStatus->Screen_Track_TrackText, buf);
     }
+}
+
+void RB02_Gyro_Touch_Center(RB02_Gyro *gyroStatus)
+{
+    RB02_HeadingInputs in;
+    RB02_Gyro_Inputs(&in);
+    // Records what is on the card now, so GYRO continues from it
+    RB02_HeadingSource_Update(&gyroStatus->headingSource, &in);
+    RB02_HeadingSourceMode mode = RB02_HeadingSource_Cycle(&gyroStatus->headingSource, &in);
+    gyroStatus->AttitudeYawCorrection = gyroStatus->headingSource.gyroCorrection;
+    RB02_CompassStore_SaveHeadingSource((uint8_t)mode);
+}
+
+void RB02_Gyro_Touch_N(RB02_Gyro *gyroStatus)
+{
+    if (RB02_HeadingSource_Nudge(&gyroStatus->headingSource, RB02_HDG_GYR_STEP))
+        gyroStatus->AttitudeYawCorrection = gyroStatus->headingSource.gyroCorrection;
+}
+
+void RB02_Gyro_Touch_S(RB02_Gyro *gyroStatus)
+{
+    if (RB02_HeadingSource_Nudge(&gyroStatus->headingSource, -RB02_HDG_GYR_STEP))
+        gyroStatus->AttitudeYawCorrection = gyroStatus->headingSource.gyroCorrection;
 }
 
 #endif

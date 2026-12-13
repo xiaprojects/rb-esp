@@ -27,6 +27,7 @@
  *
 */
 #include "RB02_Console.h"
+#include "RB02_CompassSetup.h"
 #ifdef RB_ENABLE_SETUP
 #include "RB02_DriverFactory.h"
 #include <stdio.h>
@@ -522,6 +523,9 @@ lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *li
 
 #ifdef RB_ENABLE_EMS
   RB02_Setup_CreateScreen_EMS(status, parent,lineY);
+#endif
+#ifdef RB_ENABLE_MAG
+  RB02_CompassSetup_Create(parent, lineY);
 #endif
 
   return NULL;

@@ -87,6 +87,7 @@ void DidYouJoinedDiscord()
 
 #include "RB02_Altimeter.h"
 #include "RB02_Setup.h"
+#include "RB02_CompassSetup.h"
 
 // 1.1.19 GPS MAP
 #include "RB02_NMEA.h"
@@ -2650,25 +2651,8 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #ifdef RB_ENABLE_GPS
     RB02_GPS_CheckTimeout();
 #endif
-    bool GyroWillUseTheGPS = false;
-
-    if (Operative_GPS == true)
-    {
-      if (singletonConfig()->NMEA_DATA.speed > 5)
-      {
-        GyroWillUseTheGPS = true;
-      }
-    }
-    if (GyroWillUseTheGPS == true)
-    {
-      // Gyroscope alignment managed by the new algorithm
-      singletonConfig()->ui.Gyro.AttitudeYawCorrection = (singletonConfig()->NMEA_DATA.cog - (-AttitudeYaw));
-      lv_label_set_text(singletonConfig()->ui.Gyro.Screen_Track_TrackSource, "GPS TRACK");
-    }
-    else
-    {
-      lv_label_set_text(singletonConfig()->ui.Gyro.Screen_Track_TrackSource, "GYRO");
-    }
+    // MAG / GPS TRACK / GYRO as the pilot chose (RB02_HeadingSource.c); the GPS
+    // still aligns the gyro while GPS TRACK is shown
     RB02_Gyro_Tick(&(singletonConfig()->ui.Gyro));
 #ifdef RB_ENABLE_GPS
     if (Operative_GPS && OperativeWarningVisible == true)
@@ -2925,6 +2909,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
     snprintf(buf, sizeof(buf), "Operative BMP:%d GPS:%d ATT:%d BT:%d", Operative_BMP280, Operative_GPS, Operative_Attitude, opBt);
     lv_label_set_text(singletonConfig()->ui.SettingsOperativeSummary, buf);
+#ifdef RB_ENABLE_MAG
+    RB02_CompassSetup_Tick();
+#endif
 
 #ifdef RB_ENABLE_UART
     uart_fetch_data();
@@ -3204,13 +3191,14 @@ void actionInTab(touchLocation location)
     switch (location)
     {
     case RB02_TOUCH_CENTER:
-      lv_att_reset_msgbox();
+      // MAG -> GPS TRACK -> GYRO. The attitude reset dialog is on the attitude and altimeter screens.
+      RB02_Gyro_Touch_Center(&(singletonConfig()->ui.Gyro));
       break;
     case RB02_TOUCH_N:
-      singletonConfig()->ui.Gyro.AttitudeYawCorrection = singletonConfig()->ui.Gyro.AttitudeYawCorrection + 10;
+      RB02_Gyro_Touch_N(&(singletonConfig()->ui.Gyro));
       break;
     case RB02_TOUCH_S:
-      singletonConfig()->ui.Gyro.AttitudeYawCorrection = singletonConfig()->ui.Gyro.AttitudeYawCorrection - 10;
+      RB02_Gyro_Touch_S(&(singletonConfig()->ui.Gyro));
       break;
     default:
       break;
