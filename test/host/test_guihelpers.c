@@ -493,27 +493,42 @@ void test_device_status_due_at_time_zero_is_not_lost(void)
     TEST_ASSERT_EQUAL_UINT8(0, RB02_DeviceStatusDue(100000, &last));
 }
 
-void test_screen_code_names_every_tab_of_this_build(void)
+static void screen_codes_clear(void)
 {
-    /* A tab added to the RB02_TAB_* enum without a code would read UNK */
-    for (int tab = 0; tab <= RB02_TAB_DEV; tab++)
-    {
-        const char *code = RB02_ScreenCode((uint16_t)tab);
-        TEST_ASSERT_EQUAL_size_t(3, strlen(code));
-        TEST_ASSERT_NOT_EQUAL(0, strcmp(code, "UNK"));
-        for (int i = 0; i < 3; i++)
-            TEST_ASSERT_TRUE(code[i] >= 'A' && code[i] <= 'Z');
-        for (int other = 0; other < tab; other++)
-            TEST_ASSERT_NOT_EQUAL(0, strcmp(code, RB02_ScreenCode((uint16_t)other)));
-    }
+    for (int tab = 0; tab < RB02_SCREEN_CODES_MAX; tab++)
+        RB02_ScreenCodeRegister((uint16_t)tab, NULL);
 }
 
-void test_screen_code_is_stable_not_the_index(void)
+void test_screen_code_follows_the_registered_tab_not_the_enum(void)
 {
-    TEST_ASSERT_EQUAL_STRING("SET", RB02_ScreenCode(RB02_TAB_SET));
-    TEST_ASSERT_EQUAL_STRING("DEV", RB02_ScreenCode(RB02_TAB_DEV));
-    TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(RB02_TAB_DEV + 1));
+    /* $RBDSP,2,17,...,TMVIAEGUF,...,ALT on the Advanced attitude screen:
+       RB02.c sees ENABLE_VENDOR (Vendor.h) and adds the splash tab first,
+       RB02_GUIHelpers.c did not, so its enum was one short. The codes are
+       now registered in the order RB02.c creates the tabs. */
+    static const char *const order[] = {"SPL", "EMS", "SPD", "AAT", "ALT", "ALD", "TRN", "TRK", "MAP",
+                                        "VAR", "GMT", "CLK", "CHK", "SET", "VBR"};
+    screen_codes_clear();
+    for (int tab = 0; tab < (int)(sizeof(order) / sizeof(order[0])); tab++)
+        RB02_ScreenCodeRegister((uint16_t)tab, order[tab]);
+    TEST_ASSERT_EQUAL_STRING("AAT", RB02_ScreenCode(3));
+    TEST_ASSERT_EQUAL_STRING("SPL", RB02_ScreenCode(0));
+    TEST_ASSERT_EQUAL_STRING("VBR", RB02_ScreenCode(14));
+    TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(15));
+    screen_codes_clear();
+}
+
+void test_screen_code_unregistered_or_out_of_range_is_unk(void)
+{
+    screen_codes_clear();
+    TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(0));
+    /* Past the table: neither stored nor read */
+    RB02_ScreenCodeRegister(RB02_SCREEN_CODES_MAX, "BAD");
+    TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(RB02_SCREEN_CODES_MAX));
     TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(0xFFFF));
+    RB02_ScreenCodeRegister(RB02_SCREEN_CODES_MAX - 1, "LST");
+    TEST_ASSERT_EQUAL_STRING("LST", RB02_ScreenCode(RB02_SCREEN_CODES_MAX - 1));
+    RB02_ScreenCodeRegister(RB02_SCREEN_CODES_MAX - 1, NULL);
+    TEST_ASSERT_EQUAL_STRING("UNK", RB02_ScreenCode(RB02_SCREEN_CODES_MAX - 1));
 }
 
 int main(void)
@@ -567,7 +582,7 @@ int main(void)
     RUN_TEST(test_device_status_checksum_is_standard_nmea);
     RUN_TEST(test_device_status_due_first_then_every_10_s);
     RUN_TEST(test_device_status_due_at_time_zero_is_not_lost);
-    RUN_TEST(test_screen_code_names_every_tab_of_this_build);
-    RUN_TEST(test_screen_code_is_stable_not_the_index);
+    RUN_TEST(test_screen_code_follows_the_registered_tab_not_the_enum);
+    RUN_TEST(test_screen_code_unregistered_or_out_of_range_is_unk);
     return UNITY_END();
 }

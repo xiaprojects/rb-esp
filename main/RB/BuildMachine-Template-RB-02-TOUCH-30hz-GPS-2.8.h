@@ -10,6 +10,7 @@
 #define RB_ENABLE_ALD 1
 #define RB_ENABLE_TRN 1
 #define RB_ENABLE_TRK 1
+#define RB_ENABLE_MAG 1
 #define RB_ENABLE_VAR 1
 #define RB_ENABLE_GMT 1
 #define RB_ENABLE_CLK 1

@@ -135,5 +135,11 @@ int RB02_FormatDeviceStatus(char *buf, size_t size, const RB02_DeviceStatus *sta
 // 1 when $RBDSP is due at nowUs (esp_timer_get_time()), and *lastUs moves to
 // nowUs; *lastUs = 0 means never sent, so the first call is due.
 uint8_t RB02_DeviceStatusDue(int64_t nowUs, int64_t *lastUs);
-// Three letters naming a RB02_TAB_* value of this build, "UNK" past the enum.
+// 1.7.4 Three letters naming a tab, registered by RB02.c as each tab is created
+// (RB02_AddTab), so the code follows the tabview's own index. A string literal:
+// it is kept, not copied. NULL unregisters. Tabs past RB02_SCREEN_CODES_MAX
+// are ignored.
+#define RB02_SCREEN_CODES_MAX 32
+void RB02_ScreenCodeRegister(uint16_t tab, const char *code);
+// The code registered for tab, "UNK" for an unregistered or out-of-range tab.
 const char *RB02_ScreenCode(uint16_t tab);

@@ -50,10 +50,12 @@ void RB02_HeadingSource_Init(RB02_HeadingSource *s, bool magBuilt, uint8_t store
     {
     case RB02_HDG_SRC_MAG:
         s->mode = magBuilt ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_TRK;
+        s->chosen = true;
         break;
     case RB02_HDG_SRC_TRK:
     case RB02_HDG_SRC_GYR:
         s->mode = (RB02_HeadingSourceMode)storedMode;
+        s->chosen = true;
         break;
     default:
         s->mode = (magBuilt && magChipAtBoot) ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_TRK;
@@ -63,6 +65,7 @@ void RB02_HeadingSource_Init(RB02_HeadingSource *s, bool magBuilt, uint8_t store
 
 RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
 {
+    s->chosen = true;
     switch (s->mode)
     {
     case RB02_HDG_SRC_MAG:
@@ -90,21 +93,44 @@ bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta)
     return true;
 }
 
+/* MAG: the chip on the device when it answers, else the master's compass */
+static RB02_HeadingReason mag_heading(const RB02_HeadingInputs *in, int16_t *heading)
+{
+    if (in->magChipPresent)
+    {
+        if (!in->magCalibrated)
+            return RB02_HDG_MAG_NOT_CAL;
+        if (!in->magValid || isnan(in->magHeading))
+            return RB02_HDG_MAG_INVALID;
+        *heading = wrap360(lroundf(in->magHeading));
+        return RB02_HDG_OK;
+    }
+    if (in->magRemoteValid && !isnan(in->magRemoteHeading))
+    {
+        *heading = wrap360(lroundf(in->magRemoteHeading));
+        return RB02_HDG_OK;
+    }
+    return in->magRemoteBuilt ? RB02_HDG_MAG_NO_DATA : RB02_HDG_MAG_NO_CHIP;
+}
+
 RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
 {
     RB02_HeadingDisplay d = {0};
     d.reason = RB02_HDG_OK;
+    if (!s->chosen && s->magBuilt && s->mode != RB02_HDG_SRC_MAG)
+    {
+        int16_t h;
+        if (mag_heading(in, &h) == RB02_HDG_OK)
+        {
+            /* Once: from here on it is MAG, as if the pilot had chosen it */
+            s->mode = RB02_HDG_SRC_MAG;
+            s->chosen = true;
+        }
+    }
     switch (s->mode)
     {
     case RB02_HDG_SRC_MAG:
-        if (!in->magChipPresent)
-            d.reason = RB02_HDG_MAG_NO_CHIP;
-        else if (!in->magCalibrated)
-            d.reason = RB02_HDG_MAG_NOT_CAL;
-        else if (!in->magValid || isnan(in->magHeading))
-            d.reason = RB02_HDG_MAG_INVALID;
-        else
-            d.heading = wrap360(lroundf(in->magHeading));
+        d.reason = mag_heading(in, &d.heading);
         break;
     case RB02_HDG_SRC_TRK:
         if (!in->gpsValid)
@@ -153,6 +179,8 @@ const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingRe
     {
     case RB02_HDG_MAG_NO_CHIP:
         return "MAG NO CHIP";
+    case RB02_HDG_MAG_NO_DATA:
+        return "MAG NO DATA";
     case RB02_HDG_MAG_NOT_CAL:
         return "MAG NOT CAL";
     case RB02_HDG_MAG_INVALID:

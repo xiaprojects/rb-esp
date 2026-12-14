@@ -379,12 +379,24 @@ void test_gyrocal_accepts_a_still_aircraft_with_engine_vibration(void)
     TEST_ASSERT_FLOAT_WITHIN(0.03f, 0.1f, cal.mean[2]);
 }
 
-void test_gyrocal_rejects_a_taxi_turn(void)
+void test_gyrocal_accepts_a_large_sensor_offset(void)
 {
-    /* The 2026-12-12 L3 boot: 3 to 5 deg/s of yaw rate were taken as bias */
+    /* The 2026-12-14 1.75" bench unit: -1.75 deg/s on X at rest, every window
+     * was rejected as a turn with the former 1 deg/s limit and CAGE gave up.
+     * Units in the field have offsets up to 15 deg/s. */
     RB02_GyroCal cal;
     RB02_GyroCal_Start(&cal, 125);
-    TEST_ASSERT_EQUAL(RB02_GYROCAL_REJECTED, feed_window(&cal, 0.1f, 0, 0, 0.1f, 4.0f, 4.0f));
+    TEST_ASSERT_EQUAL(RB02_GYROCAL_ACCEPTED, feed_window(&cal, -1.75f, -0.32f, -0.05f, 0.1f, 0, 0));
+    TEST_ASSERT_FLOAT_WITHIN(0.03f, -1.75f, cal.mean[0]);
+    TEST_ASSERT_EQUAL(RB02_GYROCAL_ACCEPTED, feed_window(&cal, 14.5f, -14.5f, 0, 0.1f, 0, 0));
+    TEST_ASSERT_FLOAT_WITHIN(0.03f, 14.5f, cal.mean[0]);
+}
+
+void test_gyrocal_rejects_a_rate_beyond_the_sensor_offset(void)
+{
+    RB02_GyroCal cal;
+    RB02_GyroCal_Start(&cal, 125);
+    TEST_ASSERT_EQUAL(RB02_GYROCAL_REJECTED, feed_window(&cal, 0.1f, 0, 0, 0.1f, 16.0f, 16.0f));
     TEST_ASSERT_EQUAL(RB02_GYROCAL_TOO_LARGE, cal.reason);
 }
 
@@ -474,10 +486,13 @@ void test_driver_boot_calibration_waits_out_a_taxi_turn(void)
     QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_BOOT_WINDOWS);
     QMI8658_GyroCalEvent last = QMI8658_GYROCAL_EVENT_NONE;
     int rejected = 0;
-    /* 20 s of taxi turn at 4 deg/s, engine vibration */
+    /* 20 s of taxi turn at 20 deg/s, engine vibration. A steady turn under
+     * RB02_GYROCAL_MAX_BIAS (15 deg/s, the largest sensor offset in the field)
+     * cannot be told from an offset: the 4 deg/s of the 2026-12-12 L3 boot
+     * would be taken as bias again */
     for (int i = 0; i < 500; i++)
     {
-        driver_step(1, 0, 0, bias[0] + 4.0f + noise(0.2f), bias[1] + noise(0.2f), bias[2] + noise(0.2f), 40);
+        driver_step(1, 0, 0, bias[0] + 20.0f + noise(0.2f), bias[1] + noise(0.2f), bias[2] + noise(0.2f), 40);
         rejected += count_events(&last, QMI8658_GYROCAL_EVENT_REJECTED);
     }
     TEST_ASSERT_EQUAL(4, rejected);
@@ -515,7 +530,7 @@ void test_driver_manual_calibration_gives_up_and_keeps_the_bias(void)
     QMI8658_GyroCalEvent last = QMI8658_GYROCAL_EVENT_NONE;
     for (int i = 0; i < 1000 && QMI8658_GyroCalibrationActive(); i++)
     {
-        driver_step(1, 0, 0, 6.0f, 0, 0, 40); /* a turn, all the time */
+        driver_step(1, 0, 0, 20.0f, 0, 0, 40); /* a turn beyond any sensor offset, all the time */
         count_events(&last, QMI8658_GYROCAL_EVENT_GAVE_UP);
     }
     TEST_ASSERT_EQUAL(QMI8658_GYROCAL_EVENT_GAVE_UP, last);
@@ -725,7 +740,8 @@ int main(void)
     RUN_TEST(test_accelerometer_is_ignored_at_the_top_of_a_manoeuvre_and_in_a_pull);
     RUN_TEST(test_accelerometer_trust_fades_monotonically);
     RUN_TEST(test_gyrocal_accepts_a_still_aircraft_with_engine_vibration);
-    RUN_TEST(test_gyrocal_rejects_a_taxi_turn);
+    RUN_TEST(test_gyrocal_accepts_a_large_sensor_offset);
+    RUN_TEST(test_gyrocal_rejects_a_rate_beyond_the_sensor_offset);
     RUN_TEST(test_gyrocal_rejects_a_turn_starting_in_the_window);
     RUN_TEST(test_gyrocal_rejects_heavy_vibration_or_manoeuvring);
     RUN_TEST(test_gyrocal_on_the_ground_with_the_engine_running);

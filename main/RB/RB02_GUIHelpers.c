@@ -282,73 +282,20 @@ uint8_t RB02_DeviceStatusDue(int64_t nowUs, int64_t *lastUs)
     return 1;
 }
 
+// Filled by RB02.c as it creates the tabs: the RB02_TAB_* enum is not used,
+// because a file that does not see a flag (ENABLE_VENDOR lives in Vendor.h)
+// numbers it differently and every code after the gap shifts by one
+static const char *screenCodes[RB02_SCREEN_CODES_MAX];
+
+void RB02_ScreenCodeRegister(uint16_t tab, const char *code)
+{
+    if (tab < RB02_SCREEN_CODES_MAX)
+        screenCodes[tab] = code;
+}
+
 const char *RB02_ScreenCode(uint16_t tab)
 {
-    switch (tab)
-    {
-#ifdef ENABLE_VENDOR
-    case RB02_TAB_SPL: return "SPL";
-#endif
-#ifdef RB_ENABLE_EMS
-    case RB02_TAB_EMS: return "EMS";
-#endif
-#ifdef ENABLE_DEMO_SCREENS
-    case RB02_TAB_SYS: return "SYS";
-    case RB02_TAB_SYN: return "SYN";
-#endif
-#ifdef RB_ENABLE_SPD
-    case RB02_TAB_SPD: return "SPD";
-#endif
-#ifdef RB_ENABLE_ATT
-    case RB02_TAB_ATT: return "ATT";
-#endif
-#ifdef RB_ENABLE_AAT
-    case RB02_TAB_AAT: return "AAT";
-#endif
-#ifdef RB_ENABLE_ALT
-    case RB02_TAB_ALT: return "ALT";
-#endif
-#ifdef RB_ENABLE_ALD
-    case RB02_TAB_ALD: return "ALD";
-#endif
-#ifdef RB_ENABLE_TRN
-    case RB02_TAB_TRN: return "TRN";
-#endif
-#ifdef RB_ENABLE_GPS
-#ifdef RB_ENABLE_TRK
-    case RB02_TAB_TRK: return "TRK";
-#endif
-#ifdef RB_ENABLE_MAP
-    case RB02_TAB_MAP: return "MAP";
-#endif
-#endif
-#ifdef RB_ENABLE_VAR
-    case RB02_TAB_VAR: return "VAR";
-#endif
-#ifdef RB_ENABLE_GMT
-    case RB02_TAB_GMT: return "GMT";
-#endif
-#ifdef RB_ENABLE_CLK
-    case RB02_TAB_CLK: return "CLK";
-#endif
-#ifdef RB_ENABLE_CHECKLIST
-    case RB02_TAB_CHK: return "CHK";
-#endif
-#ifdef RB_ENABLE_TRAFFIC
-    case RB02_TAB_RDR: return "RDR";
-    case RB02_TAB_TRA: return "TRA";
-#endif
-    case RB02_TAB_SET: return "SET";
-#ifdef VIBRATION_TEST
-    case RB02_TAB_VBR: return "VBR";
-#endif
-#ifdef RB_ENABLE_GPS_DIAG
-    case RB02_TAB_GDG: return "GDG";
-#endif
-#ifdef RB_ENABLE_CONSOLE
-    case RB02_TAB_COS: return "COS";
-#endif
-    case RB02_TAB_DEV: return "DEV";
-    default: return "UNK";
-    }
+    if (tab >= RB02_SCREEN_CODES_MAX || screenCodes[tab] == NULL)
+        return "UNK";
+    return screenCodes[tab];
 }

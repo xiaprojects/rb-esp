@@ -30,6 +30,12 @@
  *   Nothing stored: MAG if a calibrated chip answered at boot, otherwise TRK
  *   (a NONTOUCH build without the knob can neither change the source nor
  *   reach Settings, so it must not start on a MAG that cannot show anything).
+ *   Until the pilot chooses, the screen moves to MAG once, as soon as MAG can
+ *   show a heading: a chip calibrated in flight, or a master's compass that
+ *   starts arriving after boot. Then it stays there, as if chosen.
+ * - MAG is the chip on the device, or, while no chip of its own answers, the
+ *   compass a master (RB-01, RB-02) sends in $RBATT (RB_ENABLE_REMOTE_MAG):
+ *   the only MAG of an RB-09.
  * TRK is true and MAG is magnetic; the RB-02 has no variation model, and the
  * labels say which one is shown.
  */
@@ -57,6 +63,7 @@ typedef enum
 {
     RB02_HDG_OK = 0,
     RB02_HDG_MAG_NO_CHIP,
+    RB02_HDG_MAG_NO_DATA, /* a $RBATT build, no chip and no compass from the master */
     RB02_HDG_MAG_NOT_CAL,
     RB02_HDG_MAG_INVALID,
     RB02_HDG_TRK_NO_FIX,
@@ -70,6 +77,10 @@ typedef struct
     bool magCalibrated;
     bool magValid;
     float magHeading;
+    /* MAG from the master's $RBATT, used while magChipPresent is false */
+    bool magRemoteBuilt; /* the build reads it: no data reads "MAG NO DATA" */
+    bool magRemoteValid; /* fresh, with a compass */
+    float magRemoteHeading;
     /* TRK */
     bool gpsValid;
     float gpsSpeedKmh;
@@ -81,7 +92,9 @@ typedef struct
 typedef struct
 {
     RB02_HeadingSourceMode mode;
-    bool magBuilt;
+    bool magBuilt; /* MAG is in the cycle: a chip or a master's compass can be read */
+    /* The pilot chose the mode (stored, or a centre tap): no automatic move to MAG */
+    bool chosen;
     /* Added to gyroYaw in GYR. The firmware mirrors it to
      * ui.Gyro.AttitudeYawCorrection, which the radar reads. */
     int16_t gyroCorrection;
@@ -105,7 +118,8 @@ RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB0
 /* N/S: +-RB02_HDG_GYR_STEP. Only in GYR; returns false otherwise. */
 bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta);
 /* What to draw now. Records the value shown, and in TRK keeps the gyro
- * correction aligned to the GPS track, as the screen always did. */
+ * correction aligned to the GPS track, as the screen always did. Moves to MAG
+ * while the pilot has not chosen and MAG can show a heading. */
 RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_HeadingInputs *in);
 const char *RB02_HeadingSource_ModeName(RB02_HeadingSourceMode mode);
 const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingReason reason);

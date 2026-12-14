@@ -47,19 +47,26 @@ defines `JOINED_DISCORD` directly. Do not remove the guard, and do not edit it o
 
 There is no single build. `main/RB/BuildMachine.h` selects the product, display and feature
 set, and 60 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
-The Windows `BuildMachine*.bat` scripts loop over them; the Linux equivalent for one variant:
+The Windows `BuildMachine*.bat` scripts loop over them; on Linux use `BuildMachine-2.0.sh`
+(what CI runs), which takes glob patterns to build a subset:
 
 ```sh
-cp main/RB/BuildMachine.h /tmp/BuildMachine.h.mine            # 1. ALWAYS back up first
-cp main/RB/BuildMachine-Template-RB-02-TOUCH-30hz-GPS-2.8.h main/RB/BuildMachine.h
-printf '#define RB_VERSION "%s"\n' "$(git describe --tags)" >> main/RB/BuildMachine.h
-idf.py -DJOINED_DISCORD=1 app
-cp /tmp/BuildMachine.h.mine main/RB/BuildMachine.h            # 2. restore, not via git
+source ~/.espressif/tools/activate_idf_v5.5.5.sh          # ESP-IDF v5.5.5, as sdkconfig and CI
+PIXEL_CLOCKS=20 ./BuildMachine-2.0.sh "RB-02-TOUCH-30hz-GPS-2.8"
+# -> build/RB-<version>/pixelclock-20/RB-02-<version>-TOUCH-30hz-GPS-2.8.bin (merged, flashable)
 ```
 
-`RB_VERSION` is **required** — the templates do not define it, the build scripts append it,
-and `RB02.c` uses it in string concatenation (`"Version " RB_VERSION`), so it must be a
-string literal or compilation fails.
+The script backs up and restores `main/RB/BuildMachine.h`, passes `-DJOINED_DISCORD=1`, and
+appends the two defines the templates leave out — both **required**:
+
+- `RB_VERSION` — `RB02.c` uses it in string concatenation (`"Version " RB_VERSION`), so it
+  must be a string literal.
+- `EXAMPLE_LCD_PIXEL_CLOCK_MHZ` (18 / 19 / 20; CI uses 20) — the ST7701S RGB panel drivers
+  (2.1 / 2.8 / 4.0) fail with it undeclared. The 1.7 AMOLED is QSPI and is built without it.
+
+A bare `idf.py app` on a template misses both. The script still rewrites `BuildMachine.h`,
+`sdkconfig` and `build/` in place; to leave the maintainer's tree untouched, rsync it
+(without `build/` and `.git`) to a scratch directory and run the script there.
 
 Template names read `BuildMachine-Template-RB-<line>-<TOUCH|NONTOUCH>-30hz-<features>-<display>.h`,
 e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8 / 4.0. Feature tokens include
@@ -68,8 +75,10 @@ e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8 / 4.0. Feature
 
 Pick a representative set when verifying a change, not just one — the `#ifdef` paths differ
 a lot. A change touching GPS parsing needs a `GPS` template; one touching the radar needs a
-`TRAFFIC` template. There is no ESP-IDF in this dev container, so **you cannot build the
-firmware here** — say so rather than claiming a build passed.
+`TRAFFIC` template. ESP-IDF is often installed by Espressif's EIM installer under
+`~/.espressif` but **not on PATH**: check `ls ~/.espressif/tools/activate_idf_*.sh` before
+concluding there is no toolchain. If there really is none, say so rather than claiming a
+build passed.
 
 ## Build and run (host tests)
 
@@ -180,7 +189,7 @@ reference, and do not copy from it.
 | `RB04_EMS.c`, `RB04_NMEA_Parser.c` | engine monitoring, `$RBEMS`/`$RBCYL` parser |
 | `RB05_FlarmParser.c/.h` | `$PFLAA`/`$PFLAU` parser, traffic store, stream reassembly |
 | `RB05_Traffic.c`, `RB05_Radar.c` | traffic list and radar screens |
-| `RB09_Slave.c/.h` | RB-09 remote display: `$RBATT`/`$RBAIR` from USB in place of the local IMU and barometer; `RB09_Slave_FormatAir()`, the master's `$RBAIR`, is in every build |
+| `RB09_Slave.c/.h` | RB-09 remote display: `$RBATT`/`$RBAIR` from USB in place of the local IMU and barometer; `RB09_Slave_FormatAir()`, the master's `$RBAIR`, is in every build. `RB09_Remote_ParseCompass()` reads the master's compass (`$RBATT` 13-16) on every `RB_ENABLE_REMOTE_MAG` build (RB-09, and TRK + USB NMEA): the TRK screen's MAG when no local chip answers |
 | `madgwick.c/.h` | IMU attitude filter |
 | `RB02_AttitudeMath.c/.h` | pure attitude math around it: aviation Euler angles, output smoothing, GPS compensation, accelerometer trust against load, gyro calibration windows; the driver loop is in `QMI8658.c` |
 | `RB_License.c` | licence tier gating |
@@ -249,8 +258,9 @@ That is deliberate for code size; match it rather than introducing them.
 - **Pin a defect you are not fixing** as a `test_known_issue_*` test that `TEST_IGNORE`s
   itself while the defect is present and becomes a live assertion once fixed. It never
   blocks CI but stays visible in every run.
-- **Say what you did not verify.** You cannot build or flash firmware in this container.
-  Host tests passing is not the same as the firmware compiling.
+- **Say what you did not verify.** Host tests passing is not the same as the firmware
+  compiling, and one template compiling is not the same as all of them. Flashing a device
+  is the user's call: ask, naming the image and the port.
 - **Issue-driven commits.** The history is `<Description> #<issue>` — e.g.
   `GPS Realiability #128`, `INOP screen on Radar in USB Mode #129` — with bare version
   bumps (`1.7.1`) for releases. Match that. Commit only when asked.

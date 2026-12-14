@@ -34,6 +34,10 @@
 #ifdef RB_ENABLE_MAG
 #include "RB02_CompassService.h"
 #endif
+#ifdef RB_ENABLE_REMOTE_MAG
+#include "RB09_Slave.h"
+#include "esp_timer.h"
+#endif
 #include <stdio.h>
 // Gyro
 #include "RoundGyro.c"
@@ -107,6 +111,11 @@ lv_obj_t *RB02_Gyro_CreateScreen(lv_obj_t *parent)
         // change the source nor reach Settings to calibrate
         magAtBoot = compass.chipDetectedAtBoot && compass.settings.cal.valid;
 #endif
+#ifdef RB_ENABLE_REMOTE_MAG
+        // MAG from the master's $RBATT. It is not there yet at boot: RB02_HeadingSource_Update()
+        // moves to MAG when it arrives, unless the pilot has chosen
+        magBuilt = true;
+#endif
         RB02_HeadingSource_Init(&singletonConfig()->ui.Gyro.headingSource, magBuilt,
                                 RB02_CompassStore_LoadHeadingSource(), magAtBoot);
         singletonConfig()->ui.Gyro.headingSource.gyroCorrection = singletonConfig()->ui.Gyro.AttitudeYawCorrection;
@@ -157,6 +166,11 @@ static void RB02_Gyro_Inputs(RB02_HeadingInputs *in)
     in->magCalibrated = compass.settings.cal.valid;
     in->magValid = compass.valid;
     in->magHeading = compass.heading;
+#endif
+#ifdef RB_ENABLE_REMOTE_MAG
+    in->magRemoteBuilt = true;
+    in->magRemoteValid = RB09_Remote_CompassHeading(&singletonConfig()->remoteCompass, esp_timer_get_time(),
+                                                    &in->magRemoteHeading);
 #endif
 #ifdef RB_ENABLE_GPS
     in->gpsValid = Operative_GPS != 0;

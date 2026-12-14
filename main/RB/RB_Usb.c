@@ -52,6 +52,9 @@ void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId);
 #if defined(RB_ENABLE_SLAVE_DEVICE)
 uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *slave);
 #endif
+#if defined(RB_ENABLE_REMOTE_MAG)
+uint8_t RB09_Remote_ParseCompass(const uint8_t *data, uint16_t len, RB09_RemoteCompass *compass);
+#endif
 void usb_console_input_thread(void *parameter)
 {
     uint8_t command_buffer[256] = {0};
@@ -89,6 +92,10 @@ void usb_console_input_thread(void *parameter)
                     #if defined(RB_ENABLE_SLAVE_DEVICE)
                     RB09_Slave_ParseData(command_buffer, buffer_index, &singletonConfig()->slaveData);
                     printf("Slave Data: %s\n", command_buffer);
+                    #endif
+                    #if defined(RB_ENABLE_REMOTE_MAG)
+                    // The master's compass, $RBATT fields 13-16: the TRK screen's MAG
+                    RB09_Remote_ParseCompass(command_buffer, buffer_index, &singletonConfig()->remoteCompass);
                     #endif
                     buffer_index = 0;
                 }

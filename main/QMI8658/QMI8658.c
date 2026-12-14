@@ -433,7 +433,9 @@ void QMI8658_CTRL9_Write(uint8_t command)
             return;
         vTaskDelay(1); // at least one tick, also when CONFIG_FREERTOS_HZ < 1000
     }
+#ifdef RB_ENABLE_CONSOLE_DEBUG
     printf("QMI8658 CTRL9 command 0x%02X: no ack\n", command);
+#endif
 }
 
 /**

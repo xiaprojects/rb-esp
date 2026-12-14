@@ -70,9 +70,13 @@ float RB02_Att_AlphaForLoad(float gLoad, float alphaBase);
  * Gyro bias calibration: the mean of a window of samples, accepted only if the
  * aircraft was not rotating. With the engine running the gyro noise is about
  * 0.1 deg/s; a taxi turn is several deg/s.
+ * MAX_BIAS is the largest zero-rate offset of the QMI8658 units in the field,
+ * up to 15 deg/s, not a turn detector: a steady turn below it cannot be told
+ * from an offset and is taken as bias. A turn being entered or left is caught
+ * by MAX_HALF_DIFF, an uneven one by MAX_STD.
  */
 #define RB02_GYROCAL_MAX_STD 0.30f       /* deg/s, per axis, sample standard deviation */
-#define RB02_GYROCAL_MAX_BIAS 1.00f      /* deg/s, per axis, |mean| */
+#define RB02_GYROCAL_MAX_BIAS 15.0f      /* deg/s, per axis, |mean|: the sensor offset */
 #define RB02_GYROCAL_MAX_HALF_DIFF 0.20f /* deg/s, per axis, first half mean - second half mean */
 #define RB02_GYROCAL_WINDOW_MS 5000
 

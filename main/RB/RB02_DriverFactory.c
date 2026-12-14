@@ -36,6 +36,9 @@
 #ifdef RB_ENABLE_SLAVE_DEVICE
 #include "RB09_Slave.h"
 #endif
+#ifdef RB_ENABLE_MAG
+#include "RB02_CompassService.h"
+#endif
 
 IMUdata Accel;
 IMUdata Gyro;
@@ -204,6 +207,10 @@ void DriverFactory_Init(void) {
 #ifdef RB_ENABLE_QMI8658
     QMI8658_Init();
 #endif
+#ifdef RB_ENABLE_MAG
+    // External magnetometer on the same bus: probed by chip ID, short timeouts
+    RB02_CompassService_Init();
+#endif
 #ifdef RB_ENABLE_BMP280
     // TODO move initialisation vector from RB02.c to here
 #endif
@@ -224,6 +231,10 @@ void Driver_Attitude_Loop(void) {
 #endif
 #ifdef RB_ENABLE_BMI270
         BMI270_Loop();
+#endif
+#ifdef RB_ENABLE_MAG
+        // After the IMU: the tilt compensation uses this loop's pitch and roll
+        RB02_CompassService_Loop();
 #endif
 #endif
     // TODO Move the Matrix management into a dedicated function (written in DriverAttitude.c)

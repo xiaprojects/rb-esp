@@ -1107,6 +1107,117 @@ static void test_heading_source_trk_keeps_the_gyro_aligned(void)
     TEST_ASSERT_INT_WITHIN(1, 0, RB02_Compass_DiffDeg(in.gyroYaw + s.gyroCorrection, in.gpsTrack));
 }
 
+/* No chip on the device, a master's $RBATT compass (RB_ENABLE_REMOTE_MAG):
+ * the RB-09, or an RB-02 whose own chip is not found */
+static RB02_HeadingInputs remote_inputs(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    in.magChipPresent = false;
+    in.magCalibrated = false;
+    in.magValid = false;
+    in.magRemoteBuilt = true;
+    in.magRemoteValid = true;
+    in.magRemoteHeading = 91.6f;
+    return in;
+}
+
+static void test_heading_source_mag_from_the_master(void)
+{
+    RB02_HeadingSource s;
+    RB02_HeadingInputs in = remote_inputs();
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_MAG, false);
+    expect_display(&s, &in, true, 92, "MAG");
+    in.magRemoteHeading = 359.7f;
+    expect_display(&s, &in, true, 0, "MAG");
+    in.magRemoteHeading = NAN;
+    expect_display(&s, &in, false, 0, "MAG NO DATA");
+    in.magRemoteValid = false;
+    in.magRemoteHeading = 91.6f;
+    expect_display(&s, &in, false, 0, "MAG NO DATA");
+    /* A build without $RBATT: as before */
+    in.magRemoteBuilt = false;
+    expect_display(&s, &in, false, 0, "MAG NO CHIP");
+}
+
+/* The chip on the device, once found, is the MAG: its state is shown even
+ * while a master sends a compass */
+static void test_heading_source_own_chip_comes_before_the_master(void)
+{
+    RB02_HeadingSource s;
+    RB02_HeadingInputs in = remote_inputs();
+    in.magChipPresent = true;
+    in.magCalibrated = true;
+    in.magValid = true;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_MAG, true);
+    expect_display(&s, &in, true, 250, "MAG");
+    in.magValid = false;
+    expect_display(&s, &in, false, 0, "MAG INVALID");
+    in.magCalibrated = false;
+    expect_display(&s, &in, false, 0, "MAG NOT CAL");
+    /* The chip is lost in flight: the master's compass takes over */
+    in.magChipPresent = false;
+    expect_display(&s, &in, true, 92, "MAG");
+}
+
+/* Nothing chosen: the screen starts on the track (no compass at boot on an
+ * RB-09) and moves to MAG once when the master's compass arrives */
+static void test_heading_source_mag_by_default_when_it_arrives(void)
+{
+    RB02_HeadingSource s;
+    RB02_HeadingInputs in = remote_inputs();
+    in.magRemoteValid = false;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_UNSET, false);
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+    in.magRemoteValid = true;
+    expect_display(&s, &in, true, 92, "MAG");
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_MAG, s.mode);
+    /* Then it stays: a gap shows the gap, it does not flip back to the track */
+    in.magRemoteValid = false;
+    expect_display(&s, &in, false, 0, "MAG NO DATA");
+    in.magRemoteValid = true;
+    expect_display(&s, &in, true, 92, "MAG");
+    /* And the tap cycles as ever */
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_TRK, RB02_HeadingSource_Cycle(&s, &in));
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+}
+
+/* Same with a chip of its own calibrated in flight */
+static void test_heading_source_mag_by_default_after_calibration(void)
+{
+    RB02_HeadingSource s;
+    RB02_HeadingInputs in = good_inputs();
+    in.magCalibrated = false;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_UNSET, false);
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+    in.magCalibrated = true;
+    expect_display(&s, &in, true, 250, "MAG");
+}
+
+/* The pilot's choice, stored or tapped, is never overridden */
+static void test_heading_source_pilot_choice_is_kept_when_mag_arrives(void)
+{
+    RB02_HeadingSource s;
+    RB02_HeadingInputs in = remote_inputs();
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_TRK, false);
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_GYR, false);
+    TEST_ASSERT_EQUAL_STRING("GYRO", RB02_HeadingSource_Update(&s, &in).label);
+
+    in.magRemoteValid = false;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_UNSET, false);
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+    RB02_HeadingSource_Cycle(&s, &in); /* GYR */
+    RB02_HeadingSource_Cycle(&s, &in); /* MAG */
+    RB02_HeadingSource_Cycle(&s, &in); /* TRK, chosen */
+    in.magRemoteValid = true;
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+
+    /* A build with no MAG at all never moves there */
+    RB02_HeadingSource_Init(&s, false, RB02_HDG_SRC_UNSET, false);
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+}
+
 static void test_heading_source_choice_round_trips_through_nvs(void)
 {
     host_stub_nvs_reset(1);
@@ -1278,6 +1389,155 @@ static void test_mmc5883ma_read_scaling_and_set_pulse(void)
     TEST_ASSERT_FLOAT_WITHIN(1e-3f, 100.0f, ut[0]);
 }
 
+#define QMCL 0x0D
+#define HMC 0x1E
+
+static void set_be16(uint8_t addr, uint8_t reg, uint16_t v)
+{
+    fake_mag_bus_set_reg(addr, reg, (uint8_t)(v >> 8));
+    fake_mag_bus_set_reg(addr, (uint8_t)(reg + 1), (uint8_t)(v & 0xFF));
+}
+
+static void add_hmc(void)
+{
+    fake_mag_bus_add(HMC);
+    fake_mag_bus_set_reg(HMC, 0x0A, 'H');
+    fake_mag_bus_set_reg(HMC, 0x0B, '4');
+    fake_mag_bus_set_reg(HMC, 0x0C, '3');
+}
+
+static void add_qmcl(void)
+{
+    fake_mag_bus_add(QMCL);
+    fake_mag_bus_set_reg(QMCL, 0x0D, 0xFF);
+}
+
+static void test_qmc5883l_probe_needs_both_registers_and_never_writes(void)
+{
+    TEST_ASSERT_FALSE(rb_mag_qmc5883l.probe(&fake_mag_bus));
+    fake_mag_bus_add(QMCL);
+    TEST_ASSERT_FALSE(rb_mag_qmc5883l.probe(&fake_mag_bus));
+    /* 0xFF in the ID register alone is not enough: a register file of 0xFF
+     * (a foreign chip, a floating bus) must not pass */
+    for (int r = 0; r < 256; r++)
+        fake_mag_bus_set_reg(QMCL, (uint8_t)r, 0xFF);
+    TEST_ASSERT_FALSE(rb_mag_qmc5883l.probe(&fake_mag_bus));
+    fake_mag_bus_set_reg(QMCL, 0x0B, 0x00); /* SET/RESET period at reset */
+    TEST_ASSERT_TRUE(rb_mag_qmc5883l.probe(&fake_mag_bus));
+    fake_mag_bus_set_reg(QMCL, 0x0B, 0x01); /* ... and after a driver ran */
+    TEST_ASSERT_TRUE(rb_mag_qmc5883l.probe(&fake_mag_bus));
+    TEST_ASSERT_EQUAL_INT(0, fake_mag_bus_write_count());
+    TEST_ASSERT_EQUAL_HEX8(0x0D, rb_mag_qmc5883l.addr);
+}
+
+static void test_qmc5883l_init_and_read(void)
+{
+    add_qmcl();
+    rb_mag_state_t st;
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_qmc5883l.init(&fake_mag_bus, &st));
+    TEST_ASSERT_EQUAL_INT(3, fake_mag_bus_write_count());
+    expect_write(0, QMCL, 0x0A, 0x80); /* soft reset */
+    expect_write(1, QMCL, 0x0B, 0x01); /* SET/RESET period */
+    expect_write(2, QMCL, 0x09, 0x1D); /* OSR 512, 8 G, 50 Hz, continuous */
+    TEST_ASSERT_EQUAL_UINT32(5, fake_mag_bus_delay_total_ms());
+
+    float ut[3];
+    TEST_ASSERT_EQUAL_INT(RB_MAG_NO_DATA, rb_mag_qmc5883l.read(&fake_mag_bus, &st, ut));
+    /* 3000 LSB/G at 8 G: +3000, -3000, 1500 counts = +100, -100, +50 uT. Little-endian, signed */
+    set_le16(QMCL, 0x00, 3000);
+    set_le16(QMCL, 0x02, (uint16_t)-3000);
+    set_le16(QMCL, 0x04, 1500);
+    fake_mag_bus_set_reg(QMCL, 0x06, 0x01);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_qmc5883l.read(&fake_mag_bus, &st, ut));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 100.0f, ut[0]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, -100.0f, ut[1]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 50.0f, ut[2]);
+    /* Nothing new: the last sample again */
+    fake_mag_bus_set_reg(QMCL, 0x06, 0x00);
+    set_le16(QMCL, 0x00, 0);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_qmc5883l.read(&fake_mag_bus, &st, ut));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 100.0f, ut[0]);
+    /* Overflow */
+    fake_mag_bus_set_reg(QMCL, 0x06, 0x03);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_ERR_OVERFLOW, rb_mag_qmc5883l.read(&fake_mag_bus, &st, ut));
+}
+
+static void test_hmc5883l_probe_reads_only_and_checks_h43(void)
+{
+    TEST_ASSERT_FALSE(rb_mag_hmc5883l.probe(&fake_mag_bus));
+    fake_mag_bus_add(HMC);
+    TEST_ASSERT_FALSE(rb_mag_hmc5883l.probe(&fake_mag_bus));
+    fake_mag_bus_set_reg(HMC, 0x0A, 'H');
+    fake_mag_bus_set_reg(HMC, 0x0B, '4');
+    TEST_ASSERT_FALSE(rb_mag_hmc5883l.probe(&fake_mag_bus));
+    fake_mag_bus_set_reg(HMC, 0x0C, '3');
+    TEST_ASSERT_TRUE(rb_mag_hmc5883l.probe(&fake_mag_bus));
+    TEST_ASSERT_EQUAL_INT(0, fake_mag_bus_write_count());
+    TEST_ASSERT_EQUAL_HEX8(0x1E, rb_mag_hmc5883l.addr);
+}
+
+static void test_hmc5883l_init_and_read_xzy_big_endian(void)
+{
+    add_hmc();
+    rb_mag_state_t st;
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_hmc5883l.init(&fake_mag_bus, &st));
+    TEST_ASSERT_EQUAL_INT(3, fake_mag_bus_write_count());
+    expect_write(0, HMC, 0x00, 0x74); /* 8-sample average, 30 Hz, normal */
+    expect_write(1, HMC, 0x01, 0x20); /* +/-1.3 G, 1090 LSB/G */
+    expect_write(2, HMC, 0x02, 0x00); /* continuous */
+
+    float ut[3];
+    TEST_ASSERT_EQUAL_INT(RB_MAG_NO_DATA, rb_mag_hmc5883l.read(&fake_mag_bus, &st, ut));
+    /* The registers run X, Z, Y, big-endian: 1090 = 100 uT */
+    set_be16(HMC, 0x03, 1090);           /* X */
+    set_be16(HMC, 0x05, 545);            /* Z */
+    set_be16(HMC, 0x07, (uint16_t)-1090); /* Y */
+    fake_mag_bus_set_reg(HMC, 0x09, 0x01);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_hmc5883l.read(&fake_mag_bus, &st, ut));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 100.0f, ut[0]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, -100.0f, ut[1]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 50.0f, ut[2]);
+    /* Not ready: the last sample again */
+    fake_mag_bus_set_reg(HMC, 0x09, 0x00);
+    set_be16(HMC, 0x03, 0);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_hmc5883l.read(&fake_mag_bus, &st, ut));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 100.0f, ut[0]);
+    /* A saturated axis reads -4096, on any of the three */
+    fake_mag_bus_set_reg(HMC, 0x09, 0x01);
+    set_be16(HMC, 0x05, (uint16_t)-4096);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_ERR_OVERFLOW, rb_mag_hmc5883l.read(&fake_mag_bus, &st, ut));
+}
+
+static void test_registry_finds_every_gy85_revision(void)
+{
+    /* Each GY-85 carries the ITG-3205 (0x68) and the ADXL345 (0x53), plus one
+     * magnetometer. The registry must pick the magnetometer and never write to
+     * the other two. */
+    struct
+    {
+        void (*add)(void);
+        const rb_mag_driver_t *expect;
+    } boards[] = {
+        {add_hmc, &rb_mag_hmc5883l},
+        {add_qmcl, &rb_mag_qmc5883l},
+    };
+    for (unsigned i = 0; i < sizeof(boards) / sizeof(boards[0]); i++)
+    {
+        fake_mag_bus_reset();
+        fake_mag_bus_add(0x68);
+        fake_mag_bus_set_reg(0x68, 0x00, 0x69); /* ITG-3205 WHO_AM_I */
+        fake_mag_bus_add(0x53);
+        fake_mag_bus_set_reg(0x53, 0x00, 0xE5); /* ADXL345 DEVID */
+        boards[i].add();
+        rb_mag_registry_t reg;
+        RB_MagRegistry_Init(&reg);
+        TEST_ASSERT_TRUE(RB_MagRegistry_Probe(&reg, &fake_mag_bus, 0));
+        TEST_ASSERT_EQUAL_PTR(boards[i].expect, reg.driver);
+        for (int w = 0; w < fake_mag_bus_write_count(); w++)
+            TEST_ASSERT_EQUAL_HEX8(boards[i].expect->addr, fake_mag_bus_write_log(w)->addr);
+    }
+}
+
 static void add_qmc_with_sample(void)
 {
     fake_mag_bus_add(QMC);
@@ -1404,12 +1664,22 @@ int main(void)
     RUN_TEST(test_heading_source_north_south_only_in_gyro);
     RUN_TEST(test_heading_source_trk_keeps_the_gyro_aligned);
     RUN_TEST(test_heading_source_choice_round_trips_through_nvs);
+    RUN_TEST(test_heading_source_mag_from_the_master);
+    RUN_TEST(test_heading_source_own_chip_comes_before_the_master);
+    RUN_TEST(test_heading_source_mag_by_default_when_it_arrives);
+    RUN_TEST(test_heading_source_mag_by_default_after_calibration);
+    RUN_TEST(test_heading_source_pilot_choice_is_kept_when_mag_arrives);
     RUN_TEST(test_compass_settings_round_trip_through_nvs);
     /* drivers */
     RUN_TEST(test_qmc5883p_probe_reads_only_and_checks_the_id);
     RUN_TEST(test_qmc5883p_init_and_read);
     RUN_TEST(test_mmc5883ma_probe_and_init);
     RUN_TEST(test_mmc5883ma_read_scaling_and_set_pulse);
+    RUN_TEST(test_qmc5883l_probe_needs_both_registers_and_never_writes);
+    RUN_TEST(test_qmc5883l_init_and_read);
+    RUN_TEST(test_hmc5883l_probe_reads_only_and_checks_h43);
+    RUN_TEST(test_hmc5883l_init_and_read_xzy_big_endian);
+    RUN_TEST(test_registry_finds_every_gy85_revision);
     RUN_TEST(test_registry_probe_order_and_no_chip);
     RUN_TEST(test_registry_gives_up_a_dead_chip_and_finds_it_again);
     RUN_TEST(test_registry_finds_a_chip_plugged_in_later);

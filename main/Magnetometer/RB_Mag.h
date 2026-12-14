@@ -78,6 +78,8 @@ typedef struct
 /* The drivers, one per file */
 extern const rb_mag_driver_t rb_mag_mmc5883ma;
 extern const rb_mag_driver_t rb_mag_qmc5883p;
+extern const rb_mag_driver_t rb_mag_qmc5883l; /* GY-85 / GY-271 clones */
+extern const rb_mag_driver_t rb_mag_hmc5883l; /* original GY-85 / GY-271 */
 
 /* ---- Registry (RB_MagRegistry.c) ------------------------------------------ */
 

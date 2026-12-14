@@ -31,6 +31,9 @@
 #pragma once
 #include "RB02.h"
 #include "lvgl.h"
+// 1.7.4 ENABLE_VENDOR adds RB02_TAB_SPL: every file must see it, or its
+// RB02_TAB_* values are one lower than RB02.c's
+#include "Vendor.h"
 
 lv_obj_t *RB02_Navigator_CreateScreen(RB02_Status *status,lv_obj_t *parent);
 

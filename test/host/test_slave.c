@@ -330,6 +330,178 @@ void test_rbatt_with_no_valid_field_is_rejected(void)
     TEST_ASSERT_EQUAL_UINT16(count, slave->rejected);
 }
 
+/* ---- the master's compass: $RBATT fields 13-16 ----------------------------- */
+
+static RB09_RemoteCompass compass;
+static fixture_lines_t rb09; /* loaded by main(), see the RB-Sim section */
+
+static uint8_t parse_compass(const char *s)
+{
+    return RB09_Remote_ParseCompass((const uint8_t *)s, (uint16_t)strlen(s), &compass);
+}
+
+/* RB-01's four goldens, roastbeef main/slavenmeadisplay_test.go: the same
+ * attitude with both, the vector only, the compass only, neither */
+#define RB01_BOTH    "$RBATT,-12.34,5.67,-271.50,1.234,0.026,0.000,0.00,0.00,0.00,,,,21.50,-1.25,40.75,268.40,,3.04*74"
+#define RB01_VECTOR  "$RBATT,-12.34,5.67,-271.50,1.234,0.026,0.000,0.00,0.00,0.00,,,,21.50,-1.25,40.75,,,3.04*62"
+#define RB01_COMPASS "$RBATT,-12.34,5.67,-271.50,1.234,0.026,0.000,0.00,0.00,0.00,,,,,,,268.40,,3.04*41"
+#define RB01_NEITHER "$RBATT,-12.34,5.67,-271.50,1.234,0.026,0.000,0.00,0.00,0.00,,,,,,,,,3.04*57"
+
+void test_compass_from_the_rb01_goldens(void)
+{
+    float heading;
+    memset(&compass, 0, sizeof(compass));
+
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RB01_BOTH));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_VECTOR | RB09_REMOTE_MAG_HEADING, compass.present);
+    TEST_ASSERT_EQUAL_FLOAT(21.5f, compass.mag.x);
+    TEST_ASSERT_EQUAL_FLOAT(-1.25f, compass.mag.y);
+    TEST_ASSERT_EQUAL_FLOAT(40.75f, compass.mag.z);
+    TEST_ASSERT_EQUAL_FLOAT(268.4f, compass.heading);
+    TEST_ASSERT_EQUAL_INT64(T0_US, compass.tick);
+    TEST_ASSERT_EQUAL_UINT8(1, RB09_Remote_CompassHeading(&compass, T0_US, &heading));
+    TEST_ASSERT_EQUAL_FLOAT(268.4f, heading);
+
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RB01_VECTOR));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_VECTOR, compass.present);
+    TEST_ASSERT_EQUAL_FLOAT(40.75f, compass.mag.z);
+    TEST_ASSERT_EQUAL_UINT8(0, RB09_Remote_CompassHeading(&compass, T0_US, &heading));
+
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RB01_COMPASS));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_HEADING, compass.present);
+    TEST_ASSERT_EQUAL_FLOAT(0, compass.mag.x);
+    TEST_ASSERT_EQUAL_UINT8(1, RB09_Remote_CompassHeading(&compass, T0_US, &heading));
+    TEST_ASSERT_EQUAL_FLOAT(268.4f, heading);
+
+    /* The master says it has none: gone at once, not after the timeout */
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RB01_NEITHER));
+    TEST_ASSERT_EQUAL_HEX8(0, compass.present);
+    TEST_ASSERT_EQUAL_UINT8(0, RB09_Remote_CompassHeading(&compass, T0_US, &heading));
+}
+
+/* The goldens are still whole $RBATT for the RB-09 attitude */
+void test_compass_goldens_drive_the_rb09_attitude(void)
+{
+    const char *goldens[] = {RB01_BOTH, RB01_VECTOR, RB01_COMPASS, RB01_NEITHER};
+    for (int i = 0; i < 4; i++)
+    {
+        TEST_ASSERT_EQUAL_UINT8(1, parse(goldens[i]));
+        TEST_ASSERT_EQUAL_FLOAT(-271.5f, slave->yaw);
+        TEST_ASSERT_EQUAL_FLOAT(3.04f, slave->turnRate);
+        /* As before, an empty field reads 0 */
+        TEST_ASSERT_EQUAL_FLOAT(i == 0 || i == 2 ? 268.4f : 0, slave->compass);
+    }
+    TEST_ASSERT_EQUAL_UINT16(0, slave->rejected);
+}
+
+/* RB-02 up to 1.7.4 fills fields 13-16 with 0.00, as rb_increase_lvgl_tick()
+ * still does: that is no compass, not a steady magnetic north */
+void test_compass_legacy_zeros_are_no_compass(void)
+{
+    memset(&compass, 0, sizeof(compass));
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RBATT_EXAMPLE));
+    TEST_ASSERT_EQUAL_HEX8(0, compass.present);
+    TEST_ASSERT_EQUAL_UINT8(0, RB09_Remote_CompassHeading(&compass, T0_US, NULL));
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RBATT_EXAMPLE_17));
+    TEST_ASSERT_EQUAL_HEX8(0, compass.present);
+
+    /* A zero vector with a real compass: the compass is kept */
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(sealed("$RBATT,1,2,3,0,0,1,0,0,0,,,,0.00,0.00,0.00,95.50,,")));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_HEADING, compass.present);
+    TEST_ASSERT_EQUAL_FLOAT(95.5f, compass.heading);
+
+    /* A real north: with a real vector, or with no vector at all */
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(sealed("$RBATT,1,2,3,0,0,1,0,0,0,,,,22.00,0.00,45.00,0.00,,")));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_VECTOR | RB09_REMOTE_MAG_HEADING, compass.present);
+    TEST_ASSERT_EQUAL_FLOAT(0, compass.heading);
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(sealed("$RBATT,1,2,3,0,0,1,0,0,0,,,,,,,0.00,,")));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_HEADING, compass.present);
+}
+
+/* RB-Sim's rb09 profile leaves fields 13-16 empty: no compass, all along */
+void test_compass_rbsim_rb09_recording_has_none(void)
+{
+    int used = 0;
+    memset(&compass, 0, sizeof(compass));
+    for (int i = 0; i < rb09.count; i++)
+    {
+        if (!fixture_is(rb09.line[i], "RBATT"))
+            continue;
+        TEST_ASSERT_EQUAL_UINT8(1, parse_compass(rb09.line[i]));
+        TEST_ASSERT_EQUAL_HEX8_MESSAGE(0, compass.present, rb09.line[i]);
+        used++;
+    }
+    TEST_ASSERT_GREATER_THAN(0, used);
+}
+
+/* The vector needs all three axes; a lone axis is not a field */
+void test_compass_vector_needs_three_axes(void)
+{
+    memset(&compass, 0, sizeof(compass));
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(sealed("$RBATT,1,2,3,0,0,1,0,0,0,,,,21.5,,40.75,,,")));
+    TEST_ASSERT_EQUAL_HEX8(0, compass.present);
+    TEST_ASSERT_EQUAL_FLOAT(0, compass.mag.x);
+}
+
+/* Into [0, 360): the range lets a master send -360 to 360 */
+void test_compass_heading_is_normalised(void)
+{
+    const struct
+    {
+        const char *field;
+        float want;
+    } cases[] = {{"-90.00", 270.0f}, {"-360", 0.0f}, {"360", 0.0f}, {"359.99", 359.99f}, {"-0.5", 359.5f}};
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        char body[96];
+        snprintf(body, sizeof(body), "$RBATT,1,2,3,0,0,1,0,0,0,,,,,,,%s,,", cases[i].field);
+        float heading = -1;
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, parse_compass(sealed(body)), cases[i].field);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, RB09_Remote_CompassHeading(&compass, T0_US, &heading), cases[i].field);
+        TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.001f, cases[i].want, heading, cases[i].field);
+    }
+    /* Out of range is not a compass */
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(sealed("$RBATT,1,2,3,0,0,1,0,0,0,,,,,,,360.01,,")));
+    TEST_ASSERT_EQUAL_HEX8(0, compass.present);
+}
+
+/* A compass that stops coming is not shown for ever */
+void test_compass_goes_stale_after_the_timeout(void)
+{
+    memset(&compass, 0, sizeof(compass));
+    TEST_ASSERT_EQUAL_UINT8(0, RB09_Remote_CompassHeading(&compass, T0_US, NULL)); /* never */
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RB01_BOTH));
+    TEST_ASSERT_EQUAL_UINT8(1, RB09_Remote_CompassHeading(&compass, T0_US + RB09_REMOTE_COMPASS_TIMEOUT_US - 1, NULL));
+    TEST_ASSERT_EQUAL_UINT8(0, RB09_Remote_CompassHeading(&compass, T0_US + RB09_REMOTE_COMPASS_TIMEOUT_US, NULL));
+}
+
+/* Only a valid $RBATT touches it: a damaged one, an $RBAIR or a GPS sentence
+ * leaves the last compass to age */
+void test_compass_only_from_a_valid_rbatt(void)
+{
+    memset(&compass, 0, sizeof(compass));
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RB01_BOTH));
+    host_stub_set_time_us(T0_US + 500000);
+
+    char damaged[] = RB01_BOTH;
+    damaged[strlen(damaged) - 1] = '0'; /* *74 -> *70 */
+    TEST_ASSERT_EQUAL_UINT8(0, parse_compass(damaged));
+    TEST_ASSERT_EQUAL_UINT8(0, parse_compass(RBAIR_EXAMPLE));
+    TEST_ASSERT_EQUAL_UINT8(0, parse_compass("$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"));
+    TEST_ASSERT_EQUAL_UINT8(0, parse_compass(sealed("$RBATT,,,,,,,,,,,,,,,,,,")));
+    TEST_ASSERT_EQUAL_UINT8(0, parse_compass(""));
+    TEST_ASSERT_EQUAL_UINT8(0, RB09_Remote_ParseCompass(NULL, 5, &compass));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_VECTOR | RB09_REMOTE_MAG_HEADING, compass.present);
+    TEST_ASSERT_EQUAL_INT64(T0_US, compass.tick);
+    TEST_ASSERT_EQUAL_FLOAT(268.4f, compass.heading);
+
+    /* Two in one line: the last one counts */
+    char two[256];
+    snprintf(two, sizeof(two), "%s\r\n%s", RB01_BOTH, RB01_NEITHER);
+    TEST_ASSERT_EQUAL_UINT8(2, parse_compass(two));
+    TEST_ASSERT_EQUAL_HEX8(0, compass.present);
+}
+
 /* ---- field ranges ---------------------------------------------------------- */
 
 /* Both bounds of a field, and a value just past each */
@@ -1308,6 +1480,14 @@ int main(void)
     RUN_TEST(test_rbatt_out_of_range_reads_zero);
     RUN_TEST(test_rbatt_with_no_valid_field_is_rejected);
     RUN_TEST(test_rbatt_field_ranges);
+    RUN_TEST(test_compass_from_the_rb01_goldens);
+    RUN_TEST(test_compass_goldens_drive_the_rb09_attitude);
+    RUN_TEST(test_compass_legacy_zeros_are_no_compass);
+    RUN_TEST(test_compass_rbsim_rb09_recording_has_none);
+    RUN_TEST(test_compass_vector_needs_three_axes);
+    RUN_TEST(test_compass_heading_is_normalised);
+    RUN_TEST(test_compass_goes_stale_after_the_timeout);
+    RUN_TEST(test_compass_only_from_a_valid_rbatt);
     RUN_TEST(test_rbair_example_sentence);
     RUN_TEST(test_rbair_empty_fields_read_zero);
     RUN_TEST(test_rbair_missing_pressure_or_qnh_reads_zero);

@@ -28,11 +28,11 @@ the same dialect ESP-IDF uses).
 | `test_attitude`   | `RB/RB02_AttitudeMath.c`, `QMI8658/QMI8658.c`, `RB/madgwick.c` | Euler angles, output smoothing, GPS compensation, accelerometer trust, gyro calibration; the QMI8658 driver on a fake sensor; replays of the 2026-12-12 flight against the G5 |
 | `test_guihelpers` | `RB/RB02_GUIHelpers.c`   | NMEA coordinate/checksum helpers, QNH suggestion, model string |
 | `test_ems_parser` | `RB/RB04_NMEA_Parser.c`  | `$RBEMS` / `$RBCYL` engine-monitor sentence parser |
-| `test_slave`      | `RB/RB09_Slave.c`        | RB-09 remote display: `$RBATT` / `$RBAIR` parser, the loop that feeds the instruments and raises the INOP when the link goes stale, and the RB-02 `$RBAIR` sender round-tripped through both |
+| `test_slave`      | `RB/RB09_Slave.c`        | RB-09 remote display: `$RBATT` / `$RBAIR` parser, the loop that feeds the instruments and raises the INOP when the link goes stale, the RB-02 `$RBAIR` sender round-tripped through both, and the master's compass (`$RBATT` fields 13-16, `RB09_Remote_ParseCompass()`) against RB-01's goldens |
 | `test_ec11`       | `RB/RB02_NavCore.c`      | EC11 rotary encoder state machine and EC11→touch mapping |
 | `test_traffic`    | `RB/RB05_FlarmParser.c`, `RB/RB05_Traffic.c`, `RB/RB05_Radar.c` | FLARM / ADS-B traffic: sentence → store → traffic list and radar screens |
 | `test_gps`        | `RB/RB02.c` (GPS section only), `RB/RB02_GUIHelpers.c` | `$GPRMC` / `$GPGGA` → `NMEA_DATA`, auto-QNH, attitude compensation, replayed receiver session |
-| `test_compass`    | `RB/RB02_Compass.c`, `RB/RB02_HeadingSource.c`, `RB/RB02_CompassStore.c`, `Magnetometer/*.c` | RB-02 magnetic compass: heading against RB-01's golden values, in-flight calibration fit, sample gate on a recorded I2C fault, the TRK screen's MAG / TRK / GYR choice, NVS, the MMC5883MA / QMC5883P drivers on a scripted bus |
+| `test_compass`    | `RB/RB02_Compass.c`, `RB/RB02_HeadingSource.c`, `RB/RB02_CompassStore.c`, `Magnetometer/*.c` | RB-02 magnetic compass: heading against RB-01's golden values, in-flight calibration fit, sample gate on a recorded I2C fault, the TRK screen's MAG / TRK / GYR choice (with the master's `$RBATT` compass as MAG, and MAG by default once it can show a heading), NVS, the MMC5883MA / QMC5883P / QMC5883L / HMC5883L drivers on a scripted bus |
 
 Tests named `test_known_issue_*` document firmware defects found while writing
 the suite. They `TEST_IGNORE` themselves while the defect is present and become
@@ -117,7 +117,10 @@ What the suite checks:
   with no jump, N/S in GYR only, the choice round-tripped through NVS.
 * **Drivers** on `sim/fake_mag_bus.c` (a register file per address, a write log, transfer
   counts, a fail switch): probe by ID without writes, init sequences, byte order, sign, uT
-  scaling, the MMC5883MA SET pulse every 600 samples. In the registry, a dead chip costs one
+  scaling, the MMC5883MA SET pulse every 600 samples, the HMC5883L's X-Z-Y register order and
+  -4096 overflow, the QMC5883L's second ID register (0xFF alone is refused). Each GY-85
+  revision (gyro at 0x68 and accelerometer at 0x53 on the bus) is found, and only the
+  magnetometer is written to. In the registry, a dead chip costs one
   transfer per loop until it is given up, then none until the 5 s re-probe.
 
 The suite is pure C and builds on every `BuildMachine.h`. `RB_TEST_VERBOSE=1` prints the

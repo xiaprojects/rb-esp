@@ -24,10 +24,14 @@
 #include <stddef.h>
 
 /* Probe order: the first chip whose ID matches is used. The addresses differ
- * (0x30, 0x2C), so the order only matters with two chips fitted. */
+ * (0x30, 0x2C, 0x0D, 0x1E), so the order only matters with two chips fitted.
+ * A GY-85 carries one of the last three, depending on its revision; its gyro
+ * (0x68) and accelerometer (0x53) are never touched. */
 static const rb_mag_driver_t *const rb_mag_drivers[] = {
     &rb_mag_mmc5883ma,
     &rb_mag_qmc5883p,
+    &rb_mag_qmc5883l,
+    &rb_mag_hmc5883l,
 };
 
 const rb_mag_driver_t *const *RB_MagRegistry_Drivers(uint8_t *count)
