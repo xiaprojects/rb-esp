@@ -153,6 +153,18 @@ typedef struct
 } RB09_SlaveData;
 #endif
 
+#ifdef RB_ENABLE_REMOTE_MAG
+// The master's compass, $RBATT fields 13-16, see RB09_Remote_ParseCompass(). Written by the USB
+// task, read by the TRK screen through RB09_Remote_CompassHeading().
+typedef struct
+{
+  IMUdata mag;                 /* uT, body FRD: X nose, Y right wing, Z down; scaled to the local field */
+  float heading;               /* degrees magnetic in [0, 360), tilt compensated by the master */
+  uint8_t present;             /* RB09_REMOTE_MAG_* of the last $RBATT: the rest reads 0 */
+  int64_t tick;                /* esp_timer_get_time() of the last valid $RBATT, 0 = never */
+} RB09_RemoteCompass;
+#endif
+
 #ifdef RB_ENABLE_TRK
 typedef struct
 {
@@ -245,6 +257,9 @@ typedef struct
 #endif
 #ifdef RB_ENABLE_SLAVE_DEVICE
   RB09_SlaveData slaveData;
+#endif
+#ifdef RB_ENABLE_REMOTE_MAG
+  RB09_RemoteCompass remoteCompass;
 #endif
 #ifdef RB_ENABLE_MAP
 RB02_GpsMapStatus gpsMapStatus;

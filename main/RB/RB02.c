@@ -486,6 +486,15 @@ static void RB02_PrintDeviceStatusIfDue(void)
   printf("%s*%02X\n", buf, nmeaChecksum(buf));
 }
 
+// 1.7.4 Every tab goes through here, so the $RBDSP screen code is registered
+// against the index the tabview really gave it, whatever the build variant
+static lv_obj_t *RB02_AddTab(const char *name, const char *code)
+{
+  lv_obj_t *tab = lv_tabview_add_tab(tv, name);
+  RB02_ScreenCodeRegister(((lv_tabview_t *)tv)->tab_cnt - 1, code);
+  return tab;
+}
+
 #ifdef RB_ENABLE_MAP
 lv_obj_t *t0 = NULL;
 #endif
@@ -519,79 +528,79 @@ void RB02_Example1(void)
 
   // 1.1.5 Added Vendor Splashscreen
 #ifdef ENABLE_VENDOR
-  lv_obj_t *ts = lv_tabview_add_tab(tv, RB_PRODUCT_TITLE);
+  lv_obj_t *ts = RB02_AddTab(RB_PRODUCT_TITLE, "SPL");
   lv_obj_add_event_cb(ts, speedBgClicked, LV_EVENT_CLICKED, NULL);
   lvTabSplashScreen = ts;
 #endif
 #ifdef RB_ENABLE_EMS
-  singletonConfig()->ui.tEMS = lv_tabview_add_tab(tv, "EMS");
+  singletonConfig()->ui.tEMS = RB02_AddTab("EMS", "EMS");
 #endif
 #ifdef ENABLE_DEMO_SCREENS
-  lv_obj_t *tu = lv_tabview_add_tab(tv, "SynthSide");
-  lv_obj_t *tz = lv_tabview_add_tab(tv, "SynthBack");
-  lv_obj_t *tw = lv_tabview_add_tab(tv, "Radar");
+  lv_obj_t *tu = RB02_AddTab("SynthSide", "SYS");
+  lv_obj_t *tz = RB02_AddTab("SynthBack", "SYN");
+  lv_obj_t *tw = RB02_AddTab("Radar", "DRD");
   // lv_obj_t *ty = lv_tabview_add_tab(tv, "HSI");
   // lv_obj_t *t0 = lv_tabview_add_tab(tv, "Map");
 #endif
 #ifdef RB_ENABLE_SPD
-  lv_obj_t *t1 = lv_tabview_add_tab(tv, "Speed");
+  lv_obj_t *t1 = RB02_AddTab("Speed", "SPD");
 #endif
 
 #ifdef RB_ENABLE_ATT
-  lv_obj_t *t2 = lv_tabview_add_tab(tv, "Attitude");
+  lv_obj_t *t2 = RB02_AddTab("Attitude", "ATT");
 #endif
 #ifdef RB_ENABLE_AAT
-  advancedAttitude_Status.lv_parent = lv_tabview_add_tab(tv, "Advanced");
+  advancedAttitude_Status.lv_parent = RB02_AddTab("Advanced", "AAT");
 #endif
 #ifdef RB_ENABLE_ALT
-  lv_obj_t *t3 = lv_tabview_add_tab(tv, "Altimeter");
+  lv_obj_t *t3 = RB02_AddTab("Altimeter", "ALT");
 #endif
 #ifdef RB_ENABLE_ALD
-  lv_obj_t *t3b = lv_tabview_add_tab(tv, "Altimeter");
+  lv_obj_t *t3b = RB02_AddTab("Altimeter", "ALD");
 #endif
 #ifdef RB_ENABLE_TRN
-  lv_obj_t *t4 = lv_tabview_add_tab(tv, "TurnSlip");
+  lv_obj_t *t4 = RB02_AddTab("TurnSlip", "TRN");
 #endif
 #ifdef RB_ENABLE_TRK
   // Track backup as Gyroscope Directional
-  singletonConfig()->ui.Gyro.parent = lv_tabview_add_tab(tv, "Track");
+  singletonConfig()->ui.Gyro.parent = RB02_AddTab("Track", "TRK");
 #endif
 #ifdef RB_ENABLE_MAP
-  t0 = lv_tabview_add_tab(tv, "Map"); // 1.1.19 Last version with demo screens
+  t0 = RB02_AddTab("Map", "MAP"); // 1.1.19 Last version with demo screens
 #endif
 #ifdef RB_ENABLE_VAR
-  lv_obj_t *t6 = lv_tabview_add_tab(tv, "Variometer");
+  lv_obj_t *t6 = RB02_AddTab("Variometer", "VAR");
 #endif
 #ifdef RB_ENABLE_GMT
-  lv_obj_t *t7 = lv_tabview_add_tab(tv, "GMeter");
+  lv_obj_t *t7 = RB02_AddTab("GMeter", "GMT");
 #endif
 #ifdef RB_ENABLE_CLK
   // TODO: Rename to TMR
-  lv_obj_t *t8 = lv_tabview_add_tab(tv, "Clock");
+  lv_obj_t *t8 = RB02_AddTab("Clock", "CLK");
   // Add the big analog clock with local time
 #endif
   // 1.1.19
 #ifdef RB_ENABLE_CHECKLIST
-  lv_obj_t *tChecklist = lv_tabview_add_tab(tv, "Checklist");
+  lv_obj_t *tChecklist = RB02_AddTab("Checklist", "CHK");
 #endif
 
 #ifdef RB_ENABLE_TRAFFIC
-  singletonConfig()->trafficStatus.lv_parent_radar = lv_tabview_add_tab(tv, "Radar");
-  singletonConfig()->trafficStatus.lv_parent = lv_tabview_add_tab(tv, "Traffic");
+  singletonConfig()->trafficStatus.lv_parent_radar = RB02_AddTab("Radar", "RDR");
+  singletonConfig()->trafficStatus.lv_parent = RB02_AddTab("Traffic", "TRA");
 #endif
-  lv_obj_t *t9 = lv_tabview_add_tab(tv, "Setup");
+  lv_obj_t *t9 = RB02_AddTab("Setup", "SET");
 #ifdef VIBRATION_TEST
-  lv_obj_t *t10 = lv_tabview_add_tab(tv, "Vibration");
+  lv_obj_t *t10 = RB02_AddTab("Vibration", "VBR");
 #else
 #endif
 
 #ifdef RB_ENABLE_GPS_DIAG
-  singletonConfig()->ui.tGPSDiag = lv_tabview_add_tab(tv, "GPS Diag");
+  singletonConfig()->ui.tGPSDiag = RB02_AddTab("GPS Diag", "GDG");
   lv_obj_add_event_cb(singletonConfig()->ui.tGPSDiag, speedBgClicked, LV_EVENT_CLICKED, NULL);
 #endif
 
 #ifdef RB_ENABLE_CONSOLE
-  singletonConfig()->ui.tConsole = lv_tabview_add_tab(tv, "Console");
+  singletonConfig()->ui.tConsole = RB02_AddTab("Console", "COS");
   lv_obj_add_event_cb(singletonConfig()->ui.tConsole, speedBgClicked, LV_EVENT_CLICKED, NULL);
 #endif
 

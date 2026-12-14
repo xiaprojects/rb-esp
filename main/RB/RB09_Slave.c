@@ -71,11 +71,38 @@ uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8
     return send;
 }
 
-#ifdef RB_ENABLE_SLAVE_DEVICE
+#ifdef RB_ENABLE_REMOTE_MAG
 #include <string.h>
 #include "esp_timer.h"
-#include "RB02_DriverFactory.h"
 #include "RB02_GUIHelpers.h"
+
+#define RB09_RBATT_FIELDS 18
+#define RB09_RBATT_MAG_X 12
+#define RB09_RBATT_MAG_Y 13
+#define RB09_RBATT_MAG_Z 14
+#define RB09_RBATT_COMPASS 15
+#define RB09_RBATT_TURN_RATE 17
+#define RB09_PRESENT(mask, field) (((mask) >> (field)) & 1)
+
+typedef struct
+{
+    float min;
+    float max;
+} RB09_Range;
+
+// Values beyond these come from a broken master, not from an aircraft
+static const RB09_Range RB09_RBATT_RANGE[RB09_RBATT_FIELDS] = {
+    {-360, 360}, {-360, 360}, {-360, 360},       // Roll, Pitch, Yaw: degrees
+    {-16, 16}, {-16, 16}, {-16, 16},             // Acceleration: g, the QMI8658 full scale
+    {-2048, 2048}, {-2048, 2048}, {-2048, 2048}, // Gyro: degrees/second, the QMI8658 full scale
+    {-16, 16}, {-16, 16}, {-16, 16},             // GPS acceleration: g
+    // Magnetometer: uT, the masters send the field scaled to 50 uT or so; any
+    // number parse_float_token() reads
+    {-9999999, 9999999}, {-9999999, 9999999}, {-9999999, 9999999},
+    {-360, 360},                                 // Compass: degrees
+    {0, 1},                                      // Attitude filter beta
+    {-2048, 2048},                               // Turn rate: degrees/second, as the gyro
+};
 
 /*
 RB-09 reads no sensor of its own. RB-Sim on a PC, or an RB-01 USB with the NMEA
@@ -88,8 +115,13 @@ Where, as rb_increase_lvgl_tick() in RB02.c sends it:
 - 0.98, -0.21, 0.05   = Acceleration X Y Z in g, already filtered and panel aligned (AccelFiltered)
 - 0.10, -1.20, 4.80   = Gyro X Y Z in degrees/second (GyroFiltered)
 - 0.00, 0.00, 0.00    = GPS acceleration X Y Z in g fed to the attitude filter
-- 0.00, 0.00, 0.00    = Magnetometer X Y Z, 0 until the master has one
-- 0.00                = Compass in degrees
+- 0.00, 0.00, 0.00    = Magnetometer X Y Z in uT, body FRD (X nose, Y right wing,
+                        Z down), the calibrated direction scaled to the local
+                        field. Empty when the master has none
+- 0.00                = Compass in degrees magnetic, [0, 360), tilt compensated.
+                        Empty when the master has none. Fields 13-16 since
+                        RB-01 2026-12; RB-02 1.7.4 and older send the literal
+                        0.00 of this example: see store_compass()
 - 0.04                = Attitude filter beta (AttitudeBalanceAlphaAerobatics)
 - -3.00               = Turn rate in degrees/second (AttitudeYawDegreePerSecond),
                         since 1.7.3. A master that does not send it (RB-Sim, an
@@ -117,29 +149,10 @@ be padded with blanks, as a fixed width printf writes it. A sentence is used
 when at least one of its fields is valid, and dropped when none is.
 */
 
-#define RB09_RBATT_FIELDS 18
-#define RB09_RBATT_TURN_RATE 17
+#ifdef RB_ENABLE_SLAVE_DEVICE
+#include "RB02_DriverFactory.h"
+
 #define RB09_RBAIR_FIELDS 7
-#define RB09_PRESENT(mask, field) (((mask) >> (field)) & 1)
-
-typedef struct
-{
-    float min;
-    float max;
-} RB09_Range;
-
-// Values beyond these come from a broken master, not from an aircraft
-static const RB09_Range RB09_RBATT_RANGE[RB09_RBATT_FIELDS] = {
-    {-360, 360}, {-360, 360}, {-360, 360},       // Roll, Pitch, Yaw: degrees
-    {-16, 16}, {-16, 16}, {-16, 16},             // Acceleration: g, the QMI8658 full scale
-    {-2048, 2048}, {-2048, 2048}, {-2048, 2048}, // Gyro: degrees/second, the QMI8658 full scale
-    {-16, 16}, {-16, 16}, {-16, 16},             // GPS acceleration: g
-    // Magnetometer: no master has one yet, so any number parse_float_token() reads
-    {-9999999, 9999999}, {-9999999, 9999999}, {-9999999, 9999999},
-    {-360, 360},                                 // Compass: degrees
-    {0, 1},                                      // Attitude filter beta
-    {-2048, 2048},                               // Turn rate: degrees/second, as the gyro
-};
 
 static const RB09_Range RB09_RBAIR_RANGE[RB09_RBAIR_FIELDS] = {
     // inHg: the BMP280 range of 300 to 1100 hPa
@@ -164,6 +177,7 @@ extern int32_t Altimeter;
 extern int32_t Variometer;
 extern uint8_t Operative_Attitude;
 extern uint8_t Operative_BMP280;
+#endif
 
 /**
  * One numeric field: [-+]digits[.digits], blanks around it allowed. Anything
@@ -275,6 +289,102 @@ static uint32_t parse_sentence(const char *sentence, const RB09_Range *ranges, u
     return valid;
 }
 
+static uint8_t is_fresh(int64_t tick, int64_t now, int64_t timeout)
+{
+    return tick != 0 && now - tick < timeout;
+}
+
+/**
+ * Fields 13-16 of a valid $RBATT. The vector counts only with all three axes,
+ * the compass on its own: RB-01 sends either without the other.
+ * Before these fields were defined the RB-02 wrote a literal 0.00 in each
+ * (up to 1.7.4). A field vector of exactly 0 is no real field,
+ * so it is not present, and with it a compass of exactly 0.00, which would
+ * otherwise read as a steady magnetic north. A real compass of 0.00 comes with
+ * a real vector or with empty vector fields, and is kept.
+ */
+static void store_compass(const float *values, uint32_t valid, RB09_RemoteCompass *compass)
+{
+    uint8_t present = 0;
+    if (RB09_PRESENT(valid, RB09_RBATT_MAG_X) && RB09_PRESENT(valid, RB09_RBATT_MAG_Y) &&
+        RB09_PRESENT(valid, RB09_RBATT_MAG_Z))
+        present |= RB09_REMOTE_MAG_VECTOR;
+    if (RB09_PRESENT(valid, RB09_RBATT_COMPASS))
+        present |= RB09_REMOTE_MAG_HEADING;
+    if ((present & RB09_REMOTE_MAG_VECTOR) && values[RB09_RBATT_MAG_X] == 0 &&
+        values[RB09_RBATT_MAG_Y] == 0 && values[RB09_RBATT_MAG_Z] == 0)
+    {
+        present &= ~RB09_REMOTE_MAG_VECTOR;
+        if (values[RB09_RBATT_COMPASS] == 0)
+            present &= ~RB09_REMOTE_MAG_HEADING;
+    }
+    compass->mag.x = (present & RB09_REMOTE_MAG_VECTOR) ? values[RB09_RBATT_MAG_X] : 0;
+    compass->mag.y = (present & RB09_REMOTE_MAG_VECTOR) ? values[RB09_RBATT_MAG_Y] : 0;
+    compass->mag.z = (present & RB09_REMOTE_MAG_VECTOR) ? values[RB09_RBATT_MAG_Z] : 0;
+    // In range [-360, 360], so one turn either way brings it to [0, 360)
+    float heading = 0;
+    if (present & RB09_REMOTE_MAG_HEADING)
+    {
+        heading = values[RB09_RBATT_COMPASS];
+        if (heading < 0)
+            heading += 360;
+        if (heading >= 360)
+            heading -= 360;
+    }
+    compass->heading = heading;
+    compass->present = present;
+    // Last: the TRK screen reads it from another task, and goes by the tick
+    compass->tick = esp_timer_get_time();
+}
+
+/**
+ * The master's compass, from each valid $RBATT in the line, on every build that
+ * reads $RBATT (RB_ENABLE_REMOTE_MAG). Only fields 13-16 are used: an RB-02
+ * keeps its own attitude, and on RB-09 RB09_Slave_ParseData() takes the rest.
+ * A valid $RBATT without them clears the compass, so the master saying it has
+ * none takes effect at once rather than after the timeout.
+ * Returns the number of $RBATT used.
+ */
+uint8_t RB09_Remote_ParseCompass(const uint8_t *data, uint16_t len, RB09_RemoteCompass *compass)
+{
+    if (data == NULL || len == 0 || compass == NULL)
+        return 0;
+
+    char buf[256];
+    size_t copyLen = (len < (sizeof(buf) - 1)) ? len : (sizeof(buf) - 1);
+    memcpy(buf, data, copyLen);
+    buf[copyLen] = '\0';
+
+    uint8_t parsed = 0;
+    float values[RB09_RBATT_FIELDS];
+    const char *p = buf;
+    while ((p = strchr(p, '$')) != NULL)
+    {
+        if (strncmp(p + 1, "RBATT,", 6) == 0)
+        {
+            uint32_t valid = parse_sentence(p, RB09_RBATT_RANGE, RB09_RBATT_FIELDS, values);
+            if (valid != 0)
+            {
+                store_compass(values, valid, compass);
+                parsed++;
+            }
+        }
+        p++;
+    }
+    return parsed;
+}
+
+uint8_t RB09_Remote_CompassHeading(const RB09_RemoteCompass *compass, int64_t now, float *heading)
+{
+    if ((compass->present & RB09_REMOTE_MAG_HEADING) == 0 ||
+        is_fresh(compass->tick, now, RB09_REMOTE_COMPASS_TIMEOUT_US) == 0)
+        return 0;
+    if (heading != NULL)
+        *heading = compass->heading;
+    return 1;
+}
+
+#ifdef RB_ENABLE_SLAVE_DEVICE
 /**
  * Called by RB_Usb.c with each console line. Only stores what the master sent:
  * RB09_Slave_Loop() hands it to the instruments.
@@ -354,11 +464,6 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
         p++;
     }
     return parsed;
-}
-
-static uint8_t is_fresh(int64_t tick, int64_t now, int64_t timeout)
-{
-    return tick != 0 && now - tick < timeout;
 }
 
 /**
@@ -466,4 +571,5 @@ uint8_t RB09_Slave_AirspeedKmh10(const RB09_SlaveData *slave, int *kmh10)
         *kmh10 = slave->indicatedAirSpeedKmh * 10;
     return 1;
 }
+#endif
 #endif

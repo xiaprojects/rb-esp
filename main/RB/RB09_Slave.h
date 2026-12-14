@@ -50,6 +50,20 @@ int RB09_Slave_FormatAir(char *buf, size_t size, int32_t pressurePa, float qnhHp
 #endif
 uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8_t barometerOperative);
 
+#ifdef RB_ENABLE_REMOTE_MAG
+// Bits of RB09_RemoteCompass.present
+#define RB09_REMOTE_MAG_VECTOR  0x01 // $RBATT fields 13-15, all three
+#define RB09_REMOTE_MAG_HEADING 0x02 // $RBATT field 16
+// A compass older than this is not shown: as the attitude, $RBATT comes at 10 Hz
+#ifndef RB09_REMOTE_COMPASS_TIMEOUT_US
+#define RB09_REMOTE_COMPASS_TIMEOUT_US 1000000
+#endif
+// Called by RB_Usb.c with each console line, on RB-09 and on the other builds
+uint8_t RB09_Remote_ParseCompass(const uint8_t *data, uint16_t len, RB09_RemoteCompass *compass);
+// 1 and the heading in [0, 360) when the last $RBATT carried one and is fresh at `now`
+uint8_t RB09_Remote_CompassHeading(const RB09_RemoteCompass *compass, int64_t now, float *heading);
+#endif
+
 #ifdef RB_ENABLE_SLAVE_DEVICE
 
 // Data older than this stops driving the instruments and raises the INOP.
