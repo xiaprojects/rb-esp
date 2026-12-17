@@ -32,6 +32,8 @@ static const rb_mag_driver_t *const rb_mag_drivers[] = {
     &rb_mag_qmc5883p,
     &rb_mag_qmc5883l,
     &rb_mag_hmc5883l,
+    /* Last: behind an MPU-9250 it needs the MPU's bypass, which its probe opens */
+    &rb_mag_ak8963,
 };
 
 const rb_mag_driver_t *const *RB_MagRegistry_Drivers(uint8_t *count)
