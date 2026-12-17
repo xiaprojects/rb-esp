@@ -111,6 +111,7 @@ rb_add_test(test_compass
             "${RB_MAIN}/Magnetometer/mag_qmc5883p.c"
             "${RB_MAIN}/Magnetometer/mag_qmc5883l.c"
             "${RB_MAIN}/Magnetometer/mag_hmc5883l.c"
+            "${RB_MAIN}/Magnetometer/mag_ak8963.c"
             sim/fake_mag_bus.c)
 target_compile_definitions(test_compass PRIVATE RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_compass PRIVATE sim "${RB_MAIN}/Magnetometer")

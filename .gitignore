@@ -21,3 +21,7 @@ main/RB/RB05_Traffic.c
 main/RB/V0_VendorSplashScreen.c
 main/RB/V1_VendorSplashScreen.c
 docs/
+simulator/__pycache__/
+screenshots/
+imageSources/
+tools/

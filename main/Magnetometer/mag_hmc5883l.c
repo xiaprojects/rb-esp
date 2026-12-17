@@ -41,6 +41,23 @@
 #define HMC5883L_MODE_CONTINUOUS 0x00
 #define HMC5883L_OVERFLOW (-4096)
 #define HMC5883L_UT_PER_LSB (100.0f / 1090.0f)
+/* Self test (datasheet "Self Test Operation"), at gain 5 (390 LSB/G): the
+ * chip drives a 1.1 G bias field through its own straps, positive or negative
+ * per CRA bits 1:0. Every axis must answer with 243..575 counts.
+ * Each sample is a single measurement started by a write to the mode
+ * register, then a fixed wait: in continuous mode the first try (2026-12-17,
+ * bench) read the sample latched before the bias, twice, because RDY was still
+ * set. Half the difference of the positive and negative samples is the bias
+ * alone: the earth's field (up to 0.65 G, 250 counts) cancels. */
+#define HMC5883L_SELFTEST_CONFIG_B 0xA0
+#define HMC5883L_SELFTEST_CONFIG_A_POS 0x71 /* 8-sample average, 15 Hz, positive bias */
+#define HMC5883L_SELFTEST_CONFIG_A_NEG 0x72 /* negative bias */
+#define HMC5883L_MODE_SINGLE 0x01
+#define HMC5883L_SELFTEST_LO 243
+#define HMC5883L_SELFTEST_HI 575
+#define HMC5883L_SELFTEST_WAIT_MS 80 /* 8 averaged 6 ms measurements, with margin */
+#define HMC5883L_SELFTEST_POLL_MS 10
+#define HMC5883L_SELFTEST_POLLS 10
 
 static bool hmc_probe(const rb_mag_bus_t *bus)
 {
@@ -105,6 +122,73 @@ static int hmc_read(const rb_mag_bus_t *bus, rb_mag_state_t *st, float ut[3])
     return RB_MAG_OK;
 }
 
+/* One single measurement: start it, wait, read it */
+static int hmc_single_sample(const rb_mag_bus_t *bus, int16_t xyz[3])
+{
+    static const uint8_t single = HMC5883L_MODE_SINGLE;
+    if (bus->write(bus->ctx, HMC5883L_ADDR, HMC5883L_REG_MODE, &single, 1) != RB_MAG_OK)
+        return RB_MAG_ERR_BUS;
+    bus->delay_ms(bus->ctx, HMC5883L_SELFTEST_WAIT_MS);
+    for (int i = 0; i < HMC5883L_SELFTEST_POLLS; i++)
+    {
+        uint8_t status = 0;
+        if (bus->read(bus->ctx, HMC5883L_ADDR, HMC5883L_REG_STATUS, &status, 1) != RB_MAG_OK)
+            return RB_MAG_ERR_BUS;
+        if (status & 0x01)
+        {
+            uint8_t d[6];
+            if (bus->read(bus->ctx, HMC5883L_ADDR, HMC5883L_REG_DATA, d, sizeof(d)) != RB_MAG_OK)
+                return RB_MAG_ERR_BUS;
+            xyz[0] = hmc_be16(&d[0]);
+            xyz[2] = hmc_be16(&d[2]);
+            xyz[1] = hmc_be16(&d[4]);
+            return RB_MAG_OK;
+        }
+        bus->delay_ms(bus->ctx, HMC5883L_SELFTEST_POLL_MS);
+    }
+    return RB_MAG_NO_DATA;
+}
+
+/* CRA set to configA, then one discarded sample (the first after a change may
+ * be at the old setting) and the one kept */
+static int hmc_biased_sample(const rb_mag_bus_t *bus, uint8_t configA, int16_t xyz[3])
+{
+    if (bus->write(bus->ctx, HMC5883L_ADDR, HMC5883L_REG_CONFIG_A, &configA, 1) != RB_MAG_OK)
+        return RB_MAG_ERR_BUS;
+    int r = hmc_single_sample(bus, xyz);
+    if (r == RB_MAG_OK)
+        r = hmc_single_sample(bus, xyz);
+    return r;
+}
+
+static int hmc_self_test(const rb_mag_bus_t *bus, rb_mag_state_t *st, rb_mag_self_test_t *out)
+{
+    *out = (rb_mag_self_test_t){
+        .lo = {HMC5883L_SELFTEST_LO, HMC5883L_SELFTEST_LO, HMC5883L_SELFTEST_LO},
+        .hi = {HMC5883L_SELFTEST_HI, HMC5883L_SELFTEST_HI, HMC5883L_SELFTEST_HI},
+    };
+    static const uint8_t gain = HMC5883L_SELFTEST_CONFIG_B;
+    int r = bus->write(bus->ctx, HMC5883L_ADDR, HMC5883L_REG_CONFIG_B, &gain, 1);
+    if (r == RB_MAG_OK)
+        r = hmc_biased_sample(bus, HMC5883L_SELFTEST_CONFIG_A_POS, out->pos);
+    if (r == RB_MAG_OK)
+        r = hmc_biased_sample(bus, HMC5883L_SELFTEST_CONFIG_A_NEG, out->neg);
+    if (r == RB_MAG_OK)
+    {
+        out->pass = true;
+        for (int k = 0; k < 3; k++)
+        {
+            int32_t c = ((int32_t)out->pos[k] - (int32_t)out->neg[k]) / 2;
+            out->counts[k] = (int16_t)c;
+            if (c < HMC5883L_SELFTEST_LO || c > HMC5883L_SELFTEST_HI)
+                out->pass = false;
+        }
+    }
+    /* Back to normal measurement, whatever happened */
+    int ri = hmc_init(bus, st);
+    return r != RB_MAG_OK ? r : ri;
+}
+
 const rb_mag_driver_t rb_mag_hmc5883l = {
     .name = "HMC5883L",
     .addr = HMC5883L_ADDR,
@@ -112,4 +196,5 @@ const rb_mag_driver_t rb_mag_hmc5883l = {
     .probe = hmc_probe,
     .init = hmc_init,
     .read = hmc_read,
+    .self_test = hmc_self_test,
 };

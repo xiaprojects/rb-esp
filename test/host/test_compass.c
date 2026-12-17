@@ -17,6 +17,7 @@
 #include "RB02_HeadingSource.h"
 #include "nvs.h"
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -308,7 +309,7 @@ static void test_tilt_compensation_holds_heading_in_bank_and_pitch(void)
             }
 }
 
-static void test_mountings_are_24_distinct_rotations(void)
+static void test_mountings_are_24_rotations_and_their_24_mirrors(void)
 {
     float m0[3][3];
     RB02_Compass_MountMatrix(0, m0);
@@ -316,13 +317,23 @@ static void test_mountings_are_24_distinct_rotations(void)
         for (int c = 0; c < 3; c++)
             TEST_ASSERT_EQUAL_FLOAT(r == c ? 1.0f : 0.0f, m0[r][c]);
     TEST_ASSERT_EQUAL_STRING("X FWD Z DOWN", RB02_Compass_MountName(0));
+    TEST_ASSERT_EQUAL_INT(48, RB02_COMPASS_MOUNTINGS);
+    /* The default mirrored: chip Y to the left wing */
+    TEST_ASSERT_EQUAL_STRING("X FWD Y LEFT Z DOWN", RB02_Compass_MountName(RB02_COMPASS_ROTATIONS));
+    float mm[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_ROTATIONS, mm);
+    TEST_ASSERT_EQUAL_FLOAT(1.0f, mm[0][0]);
+    TEST_ASSERT_EQUAL_FLOAT(-1.0f, mm[1][1]);
+    TEST_ASSERT_EQUAL_FLOAT(1.0f, mm[2][2]);
+    /* Out of range: the default, as before */
+    TEST_ASSERT_EQUAL_STRING("X FWD Z DOWN", RB02_Compass_MountName(RB02_COMPASS_MOUNTINGS));
 
     float all[RB02_COMPASS_MOUNTINGS][3][3];
     for (int i = 0; i < RB02_COMPASS_MOUNTINGS; i++)
     {
         float (*m)[3] = all[i];
         RB02_Compass_MountMatrix((uint8_t)i, m);
-        /* orthonormal, determinant +1: a rotation, never a mirror */
+        /* orthonormal; determinant +1 (a rotation) for the first 24, -1 (a mirror) after */
         for (int a = 0; a < 3; a++)
             for (int b = 0; b < 3; b++)
             {
@@ -331,7 +342,8 @@ static void test_mountings_are_24_distinct_rotations(void)
             }
         float det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
                     m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-        TEST_ASSERT_EQUAL_FLOAT(1.0f, det);
+        TEST_ASSERT_EQUAL_FLOAT(i < RB02_COMPASS_ROTATIONS ? 1.0f : -1.0f, det);
+        TEST_ASSERT_TRUE(strlen(RB02_Compass_MountName((uint8_t)i)) < 24);
         for (int j = 0; j < i; j++)
             TEST_ASSERT_FALSE_MESSAGE(memcmp(all[i], all[j], sizeof(all[i])) == 0, "two mountings are the same");
 
@@ -555,6 +567,641 @@ static void test_fit_rejects_a_noisy_collection(void)
     if (verbose())
         printf("noisy: %s residual %.2f%%\n", RB02_Compass_FitName(r), residual);
     TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_RESIDUAL_HIGH, r);
+}
+
+/* Spread of the stillest chip axis over that of the widest, as the collector fit measures it */
+static float stillest_axis_ratio(const float (*samples)[3], int count)
+{
+    double mean[3] = {0, 0, 0}, var[3] = {0, 0, 0};
+    for (int i = 0; i < count; i++)
+        for (int k = 0; k < 3; k++)
+            mean[k] += samples[i][k] / count;
+    for (int i = 0; i < count; i++)
+        for (int k = 0; k < 3; k++)
+            var[k] += (samples[i][k] - mean[k]) * (samples[i][k] - mean[k]);
+    double lo = var[0], hi = var[0];
+    for (int k = 1; k < 3; k++)
+    {
+        if (var[k] < lo)
+            lo = var[k];
+        if (var[k] > hi)
+            hi = var[k];
+    }
+    return (float)sqrt(lo / hi);
+}
+
+/* The bench HMC5883L of 2026-12-16 (RB-02 2.8, ground calibration by hand):
+ * Z stuck at 5.7 uT with one count of noise while X and Y swung 80 uT. The
+ * fit called it IMPLAUSIBLE at 19.9 %, which sent the search the wrong way;
+ * it is a dead axis, and says so. The samples are the firmware's MAGCAL dump. */
+static void test_collector_names_a_dead_axis_bench_hmc5883l(void)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/fixtures/mag_20261216_hmc5883l_dead_z.csv", RB_TEST_DIR);
+    FILE *f = fopen(path, "r");
+    TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
+    char line[128];
+    TEST_ASSERT_NOT_NULL(fgets(line, sizeof(line), f));
+    TEST_ASSERT_EQUAL_STRING_LEN("i,mx,my,mz", line, 10);
+    RB02_CompassCollector col;
+    RB02_CompassCollector_Start(&col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+    while (fgets(line, sizeof(line), f) && col.count < col.capacity)
+    {
+        char *p = strchr(line, ',');
+        TEST_ASSERT_NOT_NULL(p);
+        for (int k = 0; k < 3; k++)
+        {
+            collectorBuf[col.count][k] = strtof(p + 1, &p);
+        }
+        col.count++;
+    }
+    fclose(f);
+    TEST_ASSERT_EQUAL_UINT16(352, col.count);
+    col.bins = (1u << (2 * RB02_COMPASS_CAL_SECTORS)) - 1; /* the dump came at 80 % coverage or more */
+
+    RB02_CompassCal fit;
+    float residual;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_STILL_Z, RB02_CompassCollector_Fit(&col, &fit, &residual));
+    TEST_ASSERT_EQUAL_STRING("Z AXIS NOT MOVING", RB02_Compass_FitName(RB02_COMPASS_FIT_STILL_Z));
+    /* Without the check: what the bench showed */
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_IMPLAUSIBLE,
+                          RB02_Compass_FitEllipsoid((const float(*)[3])collectorBuf, col.count, &fit, &residual));
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, 19.9f, residual);
+}
+
+/* A good chip in the calibration turns moves every axis well above the still
+ * limit, in every mounting, at 30 degrees of bank and at the 15 degree coverage
+ * minimum; the same turns with chip Z
+ * dead are refused by name. */
+static void test_collector_still_axis_limit_against_simulated_turns(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float worstRatio = 1.0f;
+    for (uint8_t run = 0; run < 2 * RB02_COMPASS_MOUNTINGS; run++)
+    {
+        uint8_t mount = run % RB02_COMPASS_MOUNTINGS;
+        float bank = run < RB02_COMPASS_MOUNTINGS ? 30.0f : 16.0f; /* the turns, and the coverage minimum */
+        float m[3][3];
+        RB02_Compass_MountMatrix(mount, m);
+        RB02_CompassCollector col;
+        RB02_CompassCollector_Start(&col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+        fly_calibration(&col, &truth, m, bank, 0.0f, 0.3f);
+        float ratio = stillest_axis_ratio((const float(*)[3])collectorBuf, col.count);
+        if (ratio < worstRatio)
+            worstRatio = ratio;
+        RB02_CompassCal fit;
+        float residual;
+        RB02_CompassFitResult r = RB02_CompassCollector_Fit(&col, &fit, &residual);
+        TEST_ASSERT_TRUE_MESSAGE(r < RB02_COMPASS_FIT_STILL_X || r > RB02_COMPASS_FIT_STILL_Z,
+                                 RB02_Compass_MountName(mount));
+    }
+    if (verbose())
+        printf("stillest axis / widest, 16 and 30 deg turns, worst mounting: %.2f\n", worstRatio);
+    TEST_ASSERT_TRUE(worstRatio > 2.0f * RB02_COMPASS_CAL_AXIS_STILL_RATIO);
+
+    /* Chip Z dead: a constant and one HMC5883L count of noise */
+    float m[3][3];
+    rvdx_mount(m);
+    RB02_CompassCollector col;
+    RB02_CompassCollector_Start(&col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+    fly_calibration(&col, &truth, m, 30.0f, 10.0f, 0.3f);
+    for (uint16_t i = 0; i < col.count; i++)
+        collectorBuf[i][2] = 5.7f + 0.092f * (float)((i * 7) % 3 - 1);
+    RB02_CompassCal fit;
+    float residual;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_STILL_Z, RB02_CompassCollector_Fit(&col, &fit, &residual));
+}
+
+/* One level turn on a table, as the level calibration asks: heading 0..360 at
+ * a tilt of a degree or two, the gyro's heading with its own origin. The
+ * vertical chip axis is dead (5.7 uT, the bench HMC5883L) when deadVertical. */
+static float levelHeadings[RB02_COMPASS_CAL_MAX_SAMPLES];
+static void level_turn(RB02_CompassCollector *col, const RB02_CompassCal *truth, const float m[3][3],
+                       bool deadVertical, double gyroOrigin, bool turnRight)
+{
+    RB02_CompassCollector_StartLevel(col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+    for (int i = 0; i <= 720; i++)
+    {
+        double h = turnRight ? i * 0.5 : -i * 0.5;
+        double p = 1.5 * sin(i * 0.05), r = 1.5 * cos(i * 0.03);
+        float body[3], chip[3], raw[3];
+        body_field(h, p, r, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(truth, chip, raw);
+        for (int k = 0; k < 3; k++)
+        {
+            raw[k] += (float)(0.1 * gauss());
+            if (deadVertical && fabsf(m[2][k]) > 0.5f)
+                raw[k] = 5.7f + (float)(0.09 * gauss());
+        }
+        float gyro = RB02_Compass_NormalizeDeg((float)(h + gyroOrigin));
+        if (RB02_CompassCollector_Add(col, raw, gyro, (float)r, true))
+            levelHeadings[col->count - 1] = gyro;
+    }
+}
+
+/* The rocking step: nose up and down, wings left and right, at a few headings */
+#define ROCK_N 40
+static float rockRaw[ROCK_N][3], rockPitch[ROCK_N], rockRoll[ROCK_N], rockGyro[ROCK_N];
+static void rock(const RB02_CompassCal *truth, const float m[3][3], bool deadVertical, double gyroOrigin)
+{
+    for (int i = 0; i < ROCK_N; i++)
+    {
+        double h = 25.0 + 9.0 * i;
+        double p = (i % 4 == 0) ? 20 : (i % 4 == 1) ? -15 : 3;
+        double r = (i % 4 == 2) ? 25 : (i % 4 == 3) ? -30 : 2;
+        float body[3], chip[3];
+        body_field(h, p, r, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(truth, chip, rockRaw[i]);
+        for (int k = 0; k < 3; k++)
+        {
+            rockRaw[i][k] += (float)(0.1 * gauss());
+            if (deadVertical && fabsf(m[2][k]) > 0.5f)
+                rockRaw[i][k] = 5.7f + (float)(0.09 * gauss());
+        }
+        rockPitch[i] = (float)p + (float)(0.3 * gauss());
+        rockRoll[i] = (float)r + (float)(0.3 * gauss());
+        rockGyro[i] = RB02_Compass_NormalizeDeg((float)(h + gyroOrigin + 0.5 * gauss()));
+    }
+}
+
+/* The GY-91 bench session of 2026-12-17: an AK8963 reads +-1 uT from one
+ * sample to the next. Held still for a minute it must not fill the buffer,
+ * and the turn after must still calibrate. */
+static void test_collector_is_not_filled_by_chip_noise(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    RB02_CompassCollector col;
+    RB02_CompassCollector_StartLevel(&col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+    float body[3], chip[3], still[3];
+    body_field(155.0, 0, 0, body);
+    chip_from_body(m, body, chip);
+    raw_from_chip(&truth, chip, still);
+    for (int i = 0; i < 20 * 60; i++)
+    {
+        float raw[3];
+        for (int k = 0; k < 3; k++)
+            raw[k] = still[k] + (float)(1.0 * gauss());
+        RB02_CompassCollector_Add(&col, raw, 155.0f, 0, true);
+    }
+    if (verbose())
+        printf("a minute held still, 1 uT noise: %u samples stored\n", col.count);
+    TEST_ASSERT_TRUE(col.count < 20);
+    /* Then one slow level turn, 12 s, with the same noise */
+    uint16_t before = col.count;
+    for (int i = 0; i <= 240; i++)
+    {
+        double h = 155.0 + i * 1.5;
+        float raw[3];
+        body_field(h, 0, 0, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, raw);
+        for (int k = 0; k < 3; k++)
+            raw[k] += (float)(1.0 * gauss());
+        float g = RB02_Compass_NormalizeDeg((float)h);
+        if (RB02_CompassCollector_Add(&col, raw, g, 0, true))
+            levelHeadings[col.count - 1] = g;
+    }
+    for (uint16_t i = 0; i < before; i++)
+        levelHeadings[i] = 155.0f;
+    TEST_ASSERT_TRUE(RB02_CompassCollector_Ready(&col));
+    RB02_CompassCal fit;
+    uint8_t found;
+    float residual;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_CompassCollector_FitLevel(&col, levelHeadings, &fit, &found, &residual));
+    TEST_ASSERT_EQUAL_STRING("X FWD Z DOWN", RB02_Compass_MountName(found));
+}
+
+/* Heading error of a level calibration against the truth, after taking out the
+ * constant the forward guess leaves (returned in *offset), worst over every
+ * heading at the given attitude */
+static float level_heading_error(const RB02_CompassCal *fit, uint8_t mounting, const RB02_CompassCal *truth,
+                                 const float m[3][3], bool deadVertical, float pitch, float roll, float *offset)
+{
+    float mf[3][3];
+    RB02_Compass_MountMatrix(mounting, mf);
+    float tanDip = tanf(DIP_DEG * (float)DEG2RAD);
+    float worst = 0, off = NAN;
+    for (int h = 0; h < 360; h += 10)
+    {
+        float body[3], chip[3], raw[3];
+        body_field(h, pitch, roll, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(truth, chip, raw);
+        if (deadVertical)
+            for (int k = 0; k < 3; k++)
+                if (fabsf(m[2][k]) > 0.5f)
+                    raw[k] = 5.7f;
+        float got = RB02_Compass_HeadingFromRawLevel(fit, mf, 0, pitch, roll, raw, tanDip);
+        if (isnan(off))
+            off = RB02_Compass_DiffDeg((float)h, got);
+        float e = fabsf(RB02_Compass_DiffDeg(got + off, (float)h));
+        if (e > worst)
+            worst = e;
+    }
+    if (offset)
+        *offset = off;
+    return worst;
+}
+
+/* Every mounting, mirrored or not, vertical axis alive or dead: the level fit
+ * finds which chip axis is vertical and whether the chip is mirrored; the
+ * heading is right up to a multiple of 90 degrees (the forward guess), level
+ * and banked, with the vertical field from the dip. */
+static void test_level_calibration_finds_the_mounting_without_a_vertical_axis(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float worstLevel = 0, worstBank = 0;
+    for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS; idx++)
+    {
+        float m[3][3];
+        RB02_Compass_MountMatrix(idx, m);
+        bool dead = (idx % 2) == 1;
+        RB02_CompassCollector col;
+        level_turn(&col, &truth, m, dead, 37.0 + idx, (idx % 3) != 0);
+        TEST_ASSERT_TRUE_MESSAGE(RB02_CompassCollector_Ready(&col), RB02_Compass_MountName(idx));
+        RB02_CompassCal fit;
+        uint8_t found = 255;
+        float residual;
+        RB02_CompassFitResult r = RB02_CompassCollector_FitLevel(&col, levelHeadings, &fit, &found, &residual);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(RB02_COMPASS_FIT_OK, r, RB02_Compass_MountName(idx));
+        /* The +-1.5 degree wobble leaks the vertical field (1.66 x the horizontal at
+         * 59 degrees of dip) into the horizontal axes: about 2.4 % */
+        TEST_ASSERT_TRUE(residual < RB02_COMPASS_CAL_RESIDUAL_MAX_PCT);
+        /* The rocking step picks forward: then nothing is left to the offset */
+        rock(&truth, m, dead, 37.0 + idx);
+        uint8_t forward = 255;
+        float spread;
+        TEST_ASSERT_EQUAL_INT_MESSAGE(RB02_COMPASS_FIT_OK,
+                                      RB02_Compass_LevelForward(&fit, found, (const float(*)[3])rockRaw, rockPitch,
+                                                                rockRoll, rockGyro, ROCK_N, tanf(DIP_DEG * (float)DEG2RAD),
+                                                                &forward, &spread),
+                                      RB02_Compass_MountName(idx));
+        float off;
+        float eLevel = level_heading_error(&fit, forward, &truth, m, dead, 0, 0, &off);
+        TEST_ASSERT_FLOAT_WITHIN_MESSAGE(1.5f, 0.0f, off, RB02_Compass_MountName(idx));
+        float eBank = level_heading_error(&fit, forward, &truth, m, dead, 5, 30, NULL);
+        float eBank2 = level_heading_error(&fit, forward, &truth, m, dead, -5, -30, NULL);
+        /* Forward and right as the truth; only the unused vertical's sign may differ */
+        float mf[3][3];
+        RB02_Compass_MountMatrix(forward, mf);
+        for (int k = 0; k < 3; k++)
+        {
+            TEST_ASSERT_EQUAL_FLOAT(m[0][k], mf[0][k]);
+            TEST_ASSERT_EQUAL_FLOAT(m[1][k], mf[1][k]);
+        }
+        if (eLevel > worstLevel)
+            worstLevel = eLevel;
+        if (eBank > worstBank)
+            worstBank = eBank;
+        if (eBank2 > worstBank)
+            worstBank = eBank2;
+    }
+    if (verbose())
+        printf("level calibration + rocking, 48 mountings: worst %.2f deg level, %.2f deg at 30 bank\n", worstLevel,
+               worstBank);
+    TEST_ASSERT_TRUE(worstLevel < 1.5f);
+    TEST_ASSERT_TRUE(worstBank < 3.0f);
+}
+
+/* A wrong dip costs accuracy in a bank, not when level */
+static void test_level_calibration_dip_error_matters_only_banked(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    RB02_CompassCollector col;
+    level_turn(&col, &truth, m, true, 0.0, true);
+    RB02_CompassCal fit;
+    uint8_t found = 255;
+    float residual;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_CompassCollector_FitLevel(&col, levelHeadings, &fit, &found, &residual));
+    /* chip X was forward, Z down, not mirrored: found as is */
+    TEST_ASSERT_EQUAL_STRING("X FWD Z DOWN", RB02_Compass_MountName(found));
+    float mf[3][3];
+    RB02_Compass_MountMatrix(found, mf);
+    float worst = 0;
+    for (int h = 0; h < 360; h += 10)
+    {
+        float body[3], chip[3], raw[3];
+        body_field(h, 0, 30, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, raw);
+        raw[2] = 5.7f;
+        float got = RB02_Compass_HeadingFromRawLevel(&fit, mf, 0, 0, 30, raw, tanf(64.0f * (float)DEG2RAD));
+        float e = fabsf(RB02_Compass_DiffDeg(got, (float)h));
+        if (e > worst)
+            worst = e;
+        float level[3];
+        body_field(h, 0, 0, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, level);
+        float gotLevel = RB02_Compass_HeadingFromRawLevel(&fit, mf, 0, 0, 0, level, tanf(64.0f * (float)DEG2RAD));
+        TEST_ASSERT_FLOAT_WITHIN(1.5f, 0.0f, RB02_Compass_DiffDeg(gotLevel, (float)h));
+    }
+    if (verbose())
+        printf("level calibration, dip 5 deg wrong: worst %.1f deg at 30 bank\n", worst);
+    TEST_ASSERT_TRUE(worst < 15.0f);
+    /* Inverted or beyond 75 degrees: no heading */
+    TEST_ASSERT_TRUE(isnan(RB02_Compass_HeadingFromRawLevel(&fit, mf, 0, 0, 80, collectorBuf[0], 1.66f)));
+}
+
+static void test_level_calibration_refuses_what_it_cannot_use(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    RB02_CompassCollector col;
+    RB02_CompassCal fit;
+    uint8_t found;
+    float residual;
+
+    /* The gyro did not see the turn (frozen heading): the hand cannot be told */
+    level_turn(&col, &truth, m, false, 0.0, true);
+    for (uint16_t i = 0; i < col.count; i++)
+        levelHeadings[i] = 10.0f;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_NO_TURN,
+                          RB02_Compass_FitLevel((const float(*)[3])collectorBuf, levelHeadings, col.count, &fit, &found,
+                                                &residual));
+
+    /* Tumbled rather than turned level: no axis stays still */
+    RB02_CompassCollector_StartLevel(&col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+    for (int i = 0; i < 720; i++)
+    {
+        float body[3], chip[3], raw[3];
+        body_field(i * 0.5, 40 * sin(i * 0.07), 40 * cos(i * 0.05), body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, raw);
+        if (RB02_CompassCollector_Add(&col, raw, (float)(i * 0.5), 0, true))
+            levelHeadings[col.count - 1] = (float)(i * 0.5);
+    }
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_NOT_FLAT,
+                          RB02_Compass_FitLevel((const float(*)[3])collectorBuf, levelHeadings, col.count, &fit, &found,
+                                                &residual));
+
+    /* Half a turn: not ready, and the fit says so */
+    RB02_CompassCollector_StartLevel(&col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+    for (int i = 0; i < 360; i++)
+    {
+        float body[3], chip[3], raw[3];
+        body_field(i * 0.5, 0, 0, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, raw);
+        RB02_CompassCollector_Add(&col, raw, (float)(i * 0.5), 0, true);
+    }
+    TEST_ASSERT_FALSE(RB02_CompassCollector_Ready(&col));
+    TEST_ASSERT_EQUAL_UINT8(50, RB02_CompassCollector_CoveragePct(&col));
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_LOW_COVERAGE,
+                          RB02_CompassCollector_FitLevel(&col, levelHeadings, &fit, &found, &residual));
+    /* Rocked too little to tell forward: refused, not guessed */
+    level_turn(&col, &truth, m, true, 0.0, true);
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_CompassCollector_FitLevel(&col, levelHeadings, &fit, &found, &residual));
+    rock(&truth, m, true, 0.0);
+    for (int i = 0; i < ROCK_N; i++)
+    {
+        float body[3], chip[3];
+        double h = 25.0 + 9.0 * i;
+        body_field(h, 0.5, -0.5, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, rockRaw[i]);
+        rockRaw[i][2] = 5.7f;
+        rockPitch[i] = 0.5f;
+        rockRoll[i] = -0.5f;
+    }
+    uint8_t forward;
+    float spread;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_NO_TILT,
+                          RB02_Compass_LevelForward(&fit, found, (const float(*)[3])rockRaw, rockPitch, rockRoll,
+                                                    rockGyro, ROCK_N, tanf(DIP_DEG * (float)DEG2RAD), &forward, &spread));
+    TEST_ASSERT_EQUAL_STRING("TILT UNCLEAR", RB02_Compass_FitName(RB02_COMPASS_FIT_NO_TILT));
+    TEST_ASSERT_EQUAL_STRING("NOT FLAT", RB02_Compass_FitName(RB02_COMPASS_FIT_NOT_FLAT));
+    TEST_ASSERT_EQUAL_STRING("TURN UNCLEAR", RB02_Compass_FitName(RB02_COMPASS_FIT_NO_TURN));
+}
+
+/* The compass itself, level calibration set: heading through Update() */
+static void test_level_calibration_through_the_compass(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    RB02_CompassCollector col;
+    level_turn(&col, &truth, m, true, 123.0, true);
+    RB02_CompassCal fit;
+    uint8_t found;
+    float residual;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_CompassCollector_FitLevel(&col, levelHeadings, &fit, &found, &residual));
+    RB02_Compass c;
+    RB02_Compass_Init(&c);
+    RB02_Compass_SetCalibration(&c, &fit);
+    RB02_Compass_SetMounting(&c, found);
+    RB02_Compass_SetLevel(&c, true, DIP_DEG);
+    c.smoothAlpha = 1.0f;
+    for (int i = 0; i < 200; i++)
+    {
+        float body[3], chip[3], raw[3];
+        double h = 200.0 + i * 0.5;
+        body_field(h, 3, 25, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, raw);
+        raw[2] = 5.7f + (float)(0.09 * gauss());
+        RB02_Compass_Update(&c, raw, 3, 25);
+        if (i > 30)
+        {
+            TEST_ASSERT_TRUE(c.valid);
+            TEST_ASSERT_FLOAT_WITHIN(3.0f, 0.0f, RB02_Compass_DiffDeg(c.heading, (float)h));
+        }
+    }
+}
+
+/* A compass swing as the service takes it: the unit held level-ish pointing
+ * pointError degrees right of each of N, E, S, W (the ones in `which`), each
+ * point the mean of 40 noisy samples, the gyro with its own origin */
+static void swing_points(RB02_CompassSwingPoint *pts, const RB02_CompassCal *truth, const float m[3][3],
+                         float pointError, unsigned which, double gyroOrigin)
+{
+    for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+    {
+        pts[k] = (RB02_CompassSwingPoint){0};
+        if (!(which & (1u << k)))
+            continue;
+        double h = 90.0 * k + pointError, p = 3.0 - k, r = -2.0 + 1.5 * k;
+        double sum[3] = {0, 0, 0};
+        for (int i = 0; i < 40; i++)
+        {
+            float body[3], chip[3], raw[3];
+            body_field(h, p, r, body);
+            chip_from_body(m, body, chip);
+            raw_from_chip(truth, chip, raw);
+            for (int c = 0; c < 3; c++)
+                sum[c] += raw[c] + 0.6 * gauss();
+        }
+        for (int c = 0; c < 3; c++)
+            pts[k].raw[c] = (float)(sum[c] / 40);
+        pts[k].pitch = (float)(p + 0.3 * gauss());
+        pts[k].roll = (float)(r + 0.3 * gauss());
+        pts[k].gyro = RB02_Compass_NormalizeDeg((float)(h + gyroOrigin + 4.0 * k)); /* drifting */
+        pts[k].taken = true;
+    }
+}
+
+/* Every mounting, from four points or from two, with no gyro but its turn */
+static void test_swing_finds_every_mounting_and_the_offset(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float worstErr = 0.0f, worstOffset = 0.0f;
+    for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS; idx++)
+    {
+        float m[3][3];
+        RB02_Compass_MountMatrix(idx, m);
+        static const unsigned sets[3] = {0xF, 0x3, 0x6}; /* NESW, NE, ES */
+        for (int set = 0; set < 3; set++)
+        {
+            RB02_CompassSwingPoint pts[RB02_COMPASS_SWING_POINTS];
+            swing_points(pts, &truth, m, 7.0f, sets[set], 100.0 + idx);
+            RB02_CompassSwingResult r;
+            RB02_CompassFitResult res = RB02_Compass_Swing(&truth, pts, DIP_DEG, &r);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(RB02_COMPASS_FIT_OK, res, RB02_Compass_MountName(idx));
+            TEST_ASSERT_EQUAL_UINT8_MESSAGE(idx, r.mounting, RB02_Compass_MountName(idx));
+            /* Pointed 7 degrees right of North: it reads as the chip turned 7 */
+            TEST_ASSERT_FLOAT_WITHIN(2.0f, 7.0f, r.skewDeg);
+            TEST_ASSERT_FLOAT_WITHIN(2.0f, DIP_DEG, r.dipDeg);
+            if (fabsf(r.skewDeg - 7.0f) > worstOffset)
+                worstOffset = fabsf(r.skewDeg - 7.0f);
+            if (r.errDeg > worstErr)
+                worstErr = r.errDeg;
+            for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+                TEST_ASSERT_TRUE(((sets[set] >> k) & 1) ? !isnan(r.deviation[k]) : isnan(r.deviation[k]));
+        }
+    }
+    if (verbose())
+        printf("swing, 48 mountings: worst point error %.2f deg, worst skew error %.2f deg\n", worstErr,
+               worstOffset);
+    /* The 7 degrees off North are taken as the chip turned 7: the slight tilt of
+     * each point is then judged on axes 7 degrees off, a degree or two */
+    TEST_ASSERT_TRUE(worstErr < 3.0f);
+}
+
+/* A breakout fitted turned 30 degrees, with a calibration whose centre is 6 uT
+ * off where the swing is done: the swing finds the turn and the centre, and
+ * the heading holds at attitudes it never saw */
+static void test_swing_finds_a_turned_chip_and_the_centre(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float worstHeading = 0.0f, worstCentre = 0.0f;
+    static const float skews[4] = {30.0f, -30.0f, 44.0f, -12.0f};
+    for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS; idx++)
+        for (int q = 0; q < 4; q++)
+        {
+            float m[3][3];
+            RB02_Compass_MountMatrixSkew(idx, skews[q], m);
+            RB02_CompassSwingPoint pts[RB02_COMPASS_SWING_POINTS];
+            swing_points(pts, &truth, m, 0.0f, 0xF, 50.0 * q);
+            /* The centre off on the two horizontal chip axes, as the bench showed: a level
+             * swing cannot see the vertical one's */
+            RB02_CompassCal off = truth;
+            float shift = 2.0f;
+            for (int k = 0; k < 3; k++)
+                if (fabsf(m[2][k]) < 0.5f)
+                {
+                    off.offset[k] += shift;
+                    shift = -6.0f;
+                }
+            RB02_CompassSwingResult r;
+            RB02_CompassFitResult res = RB02_Compass_Swing(&off, pts, DIP_DEG, &r);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(RB02_COMPASS_FIT_OK, res, RB02_Compass_MountName(idx));
+            TEST_ASSERT_EQUAL_UINT8_MESSAGE(idx, r.mounting, RB02_Compass_MountName(idx));
+            TEST_ASSERT_FLOAT_WITHIN(1.5f, skews[q], r.skewDeg);
+            /* The horizontal centre is back; the vertical axis's is not measured level */
+            float mr[3][3];
+            RB02_Compass_MountMatrixSkew(r.mounting, r.skewDeg, mr);
+            for (int k = 0; k < 3; k++)
+                if (fabsf(mr[2][k]) < 0.5f)
+                {
+                    float e = fabsf(r.cal.offset[k] - truth.offset[k]);
+                    if (e > worstCentre)
+                        worstCentre = e;
+                }
+            for (double h = 0; h < 360; h += 30)
+                for (double bank = -30; bank <= 30; bank += 30)
+                {
+                    float body[3], chip[3], raw[3];
+                    body_field(h, 5.0, bank, body);
+                    chip_from_body(m, body, chip);
+                    raw_from_chip(&truth, chip, raw);
+                    float got = RB02_Compass_HeadingFromRaw(&r.cal, mr, 0.0f, 5.0f, (float)bank, raw);
+                    float e = fabsf(RB02_Compass_DiffDeg(got, (float)h));
+                    if (e > worstHeading)
+                        worstHeading = e;
+                }
+        }
+    if (verbose())
+        printf("swing, turned chips: worst heading in bank %.2f deg, centre left %.2f uT\n", worstHeading,
+               worstCentre);
+    TEST_ASSERT_TRUE(worstHeading < 3.0f);
+    TEST_ASSERT_TRUE(worstCentre < 1.0f);
+}
+
+static void test_swing_refuses_what_it_cannot_use(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    RB02_CompassSwingPoint pts[RB02_COMPASS_SWING_POINTS];
+    RB02_CompassSwingResult r;
+
+    /* North and South alone: which way the heading turns is unknown */
+    swing_points(pts, &truth, m, 0.0f, 0x5, 0.0);
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_SWING_FEW, RB02_Compass_Swing(&truth, pts, DIP_DEG, &r));
+    swing_points(pts, &truth, m, 0.0f, 0x1, 0.0);
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_SWING_FEW, RB02_Compass_Swing(&truth, pts, DIP_DEG, &r));
+
+    /* A point taken tilted */
+    swing_points(pts, &truth, m, 0.0f, 0xF, 0.0);
+    pts[2].roll = 14.0f;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_NOT_FLAT, RB02_Compass_Swing(&truth, pts, DIP_DEG, &r));
+
+    /* Turned left: West marked as East. The mirror would read it perfectly; the gyro saw the turn */
+    swing_points(pts, &truth, m, 0.0f, 0x3, 0.0);
+    {
+        float body[3], chip[3];
+        body_field(270.0, 2.0, -0.5, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(&truth, chip, pts[1].raw);
+        pts[1].gyro = RB02_Compass_NormalizeDeg(pts[0].gyro - 90.0f);
+    }
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_SWING_ORDER, RB02_Compass_Swing(&truth, pts, DIP_DEG, &r));
+    /* Without that check the mirror is what it finds: the reason for it */
+    pts[1].gyro = RB02_Compass_NormalizeDeg(pts[0].gyro + 90.0f);
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_Compass_Swing(&truth, pts, DIP_DEG, &r));
+    TEST_ASSERT_TRUE(r.mounting >= RB02_COMPASS_ROTATIONS);
+
+    /* Pointed 50 degrees off North: the chip looks turned, -40 from the next quarter */
+    swing_points(pts, &truth, m, 50.0f, 0xF, 0.0);
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_Compass_Swing(&truth, pts, DIP_DEG, &r));
+    TEST_ASSERT_FLOAT_WITHIN(2.0f, -40.0f, r.skewDeg);
+    TEST_ASSERT_TRUE(r.mounting != RB02_COMPASS_MOUNTING_DEFAULT);
+
+    /* A disturbed point (steel nearby): nothing reads them all */
+    swing_points(pts, &truth, m, 0.0f, 0xF, 0.0);
+    pts[1].raw[0] += 25.0f;
+    pts[1].raw[2] -= 20.0f;
+    pts[3].raw[1] += 15.0f;
+    RB02_CompassFitResult res = RB02_Compass_Swing(&truth, pts, DIP_DEG, &r);
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_SWING_MISMATCH, res);
+    TEST_ASSERT_FALSE(isnan(r.errDeg)); /* the closest, for the screen */
+
+    /* The southern hemisphere's sign: the chip upside down reads up there */
+    swing_points(pts, &truth, m, 0.0f, 0xF, 0.0);
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_Compass_Swing(&truth, pts, -DIP_DEG, &r));
+    TEST_ASSERT_TRUE(r.mounting != RB02_COMPASS_MOUNTING_DEFAULT);
+    TEST_ASSERT_TRUE(r.dipDeg < 0.0f);
+
+    /* No calibration */
+    RB02_CompassCal none = {0};
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_DEGENERATE, RB02_Compass_Swing(&none, pts, DIP_DEG, &r));
 }
 
 static void test_collector_refuses_ground_and_needs_both_turns(void)
@@ -1258,6 +1905,58 @@ static void test_compass_settings_round_trip_through_nvs(void)
     TEST_ASSERT_TRUE(RB02_CompassStore_Load(&back));
     TEST_ASSERT_EQUAL_MEMORY(&s, &back, sizeof(s));
 
+    TEST_ASSERT_EQUAL_FLOAT(RB02_COMPASS_DIP_DEFAULT_DEG, back.dipDeg);
+    TEST_ASSERT_EQUAL_UINT8(0, back.calLevel);
+    s.calLevel = 1;
+    s.dipDeg = 63.0f;
+    TEST_ASSERT_TRUE(RB02_CompassStore_Save(&s));
+    TEST_ASSERT_TRUE(RB02_CompassStore_Load(&back));
+    TEST_ASSERT_EQUAL_UINT8(1, back.calLevel);
+    TEST_ASSERT_EQUAL_FLOAT(63.0f, back.dipDeg);
+    s.mountSkewDeg = -31.5f;
+    TEST_ASSERT_TRUE(RB02_CompassStore_Save(&s));
+    TEST_ASSERT_TRUE(RB02_CompassStore_Load(&back));
+    TEST_ASSERT_EQUAL_FLOAT(-31.5f, back.mountSkewDeg);
+
+    /* A version 2 blob (before the compass swing): all of it, and no skew */
+    {
+        RB02_CompassSettings v2 = s;
+        v2.version = 2;
+        nvs_handle_t h2;
+        TEST_ASSERT_EQUAL_INT(ESP_OK, nvs_open("storage", NVS_READWRITE, &h2));
+        TEST_ASSERT_EQUAL_INT(ESP_OK,
+                              nvs_set_blob(h2, RB02_COMPASS_NVS_KEY, &v2, offsetof(RB02_CompassSettings, mountSkewDeg)));
+        TEST_ASSERT_TRUE(RB02_CompassStore_Load(&back));
+        TEST_ASSERT_EQUAL_UINT8(RB02_COMPASS_STORE_VERSION, back.version);
+        TEST_ASSERT_EQUAL_FLOAT(63.0f, back.dipDeg);
+        TEST_ASSERT_EQUAL_UINT8(1, back.calLevel);
+        TEST_ASSERT_EQUAL_FLOAT(0.0f, back.mountSkewDeg);
+    }
+    s.mountSkewDeg = 0.0f;
+
+    /* A version 1 blob (firmware before the level calibration) keeps its calibration */
+    {
+        struct
+        {
+            uint8_t version, mounting;
+            uint16_t calSamples;
+            RB02_CompassCal cal;
+            float calResidualPct;
+            uint32_t calDate;
+            float headingOffset, variationEast;
+        } v1 = {1, 17, 321, truth_cal(), 1.25f, 20261213, -4.0f, LIRZ_VARIATION};
+        nvs_handle_t h1;
+        TEST_ASSERT_EQUAL_INT(ESP_OK, nvs_open("storage", NVS_READWRITE, &h1));
+        TEST_ASSERT_EQUAL_INT(ESP_OK, nvs_set_blob(h1, RB02_COMPASS_NVS_KEY, &v1, sizeof(v1)));
+        TEST_ASSERT_TRUE(RB02_CompassStore_Load(&back));
+        TEST_ASSERT_EQUAL_UINT8(RB02_COMPASS_STORE_VERSION, back.version);
+        TEST_ASSERT_EQUAL_UINT8(17, back.mounting);
+        TEST_ASSERT_EQUAL_MEMORY(&v1.cal, &back.cal, sizeof(v1.cal));
+        TEST_ASSERT_EQUAL_FLOAT(-4.0f, back.headingOffset);
+        TEST_ASSERT_EQUAL_UINT8(0, back.calLevel);
+        TEST_ASSERT_EQUAL_FLOAT(RB02_COMPASS_DIP_DEFAULT_DEG, back.dipDeg);
+    }
+
     /* A blob of another layout is not trusted */
     s.version = 99;
     nvs_handle_t h;
@@ -1265,6 +1964,92 @@ static void test_compass_settings_round_trip_through_nvs(void)
     TEST_ASSERT_EQUAL_INT(ESP_OK, nvs_set_blob(h, RB02_COMPASS_NVS_KEY, &s, sizeof(s)));
     TEST_ASSERT_FALSE(RB02_CompassStore_Load(&back));
     TEST_ASSERT_FALSE(back.cal.valid);
+}
+
+/* The TRK screen's INOP: the chosen source cannot give a heading */
+static void test_heading_source_inop(void)
+{
+    RB02_HeadingSource s;
+    RB02_HeadingInputs in = {0};
+    in.magChipPresent = true;
+    in.gyroYaw = 10.0f;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_MAG, true);
+
+    /* MAG, not calibrated: INOP even with a GPS fix */
+    in.gpsValid = true;
+    in.gpsSpeedKmh = 100.0f;
+    in.gpsTrack = 90.0f;
+    RB02_HeadingDisplay d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_EQUAL(RB02_HDG_MAG_NOT_CAL, d.reason);
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Inop(d.reason));
+    /* MAG calibrated and valid: no INOP without a GPS fix */
+    in.magCalibrated = true;
+    in.magValid = true;
+    in.magHeading = 45.0f;
+    in.gpsValid = false;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_TRUE(d.valid);
+    TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
+    /* A disturbed stretch is "---" but not INOP */
+    in.magValid = false;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_EQUAL(RB02_HDG_MAG_INVALID, d.reason);
+    TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
+    /* No chip */
+    in.magChipPresent = false;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Inop(d.reason));
+    in.magChipPresent = true;
+    in.magValid = true;
+
+    /* TRK: INOP without a fix, not when only slow */
+    RB02_HeadingSource_Cycle(&s, &in);
+    TEST_ASSERT_EQUAL(RB02_HDG_SRC_TRK, s.mode);
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_EQUAL(RB02_HDG_TRK_NO_FIX, d.reason);
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Inop(d.reason));
+    in.gpsValid = true;
+    in.gpsSpeedKmh = 0.0f;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_EQUAL(RB02_HDG_TRK_SLOW, d.reason);
+    TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
+    in.gpsSpeedKmh = 100.0f;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
+
+    /* GYRO: never, whatever the GPS and MAG */
+    RB02_HeadingSource_Cycle(&s, &in);
+    TEST_ASSERT_EQUAL(RB02_HDG_SRC_GYR, s.mode);
+    in.gpsValid = false;
+    in.magCalibrated = false;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
+}
+
+/* Settings -> Compass filtering: 0 none, N alpha 1/(N+1); a unit that never set it keeps the old smoothing */
+static void test_compass_filter_setting(void)
+{
+    TEST_ASSERT_EQUAL_FLOAT(1.0f, RB02_Compass_FilterAlpha(0));
+    TEST_ASSERT_EQUAL_FLOAT(RB02_COMPASS_SMOOTH_ALPHA, RB02_Compass_FilterAlpha(RB02_COMPASS_FILTER_DEFAULT));
+    TEST_ASSERT_EQUAL_FLOAT(RB02_Compass_FilterAlpha(RB02_COMPASS_FILTER_MAX), RB02_Compass_FilterAlpha(255));
+    TEST_ASSERT_EQUAL_FLOAT(42.0f, RB02_Compass_Smooth(10.0f, 42.0f, RB02_Compass_FilterAlpha(0)));
+
+    host_stub_nvs_reset(1);
+    RB02_CompassSettings s, back;
+    RB02_CompassStore_Defaults(&s);
+    TEST_ASSERT_EQUAL_UINT8(RB02_COMPASS_FILTER_DEFAULT, RB02_CompassStore_Filter(&s));
+    s.filterPlus1 = 0 + 1; /* none */
+    TEST_ASSERT_TRUE(RB02_CompassStore_Save(&s));
+    TEST_ASSERT_TRUE(RB02_CompassStore_Load(&back));
+    TEST_ASSERT_EQUAL_UINT8(0, RB02_CompassStore_Filter(&back));
+    s.filterPlus1 = RB02_COMPASS_FILTER_MAX + 1;
+    TEST_ASSERT_TRUE(RB02_CompassStore_Save(&s));
+    TEST_ASSERT_TRUE(RB02_CompassStore_Load(&back));
+    TEST_ASSERT_EQUAL_UINT8(RB02_COMPASS_FILTER_MAX, RB02_CompassStore_Filter(&back));
+    /* Out of range: not this layout */
+    s.filterPlus1 = RB02_COMPASS_FILTER_MAX + 2;
+    TEST_ASSERT_TRUE(RB02_CompassStore_Save(&s));
+    TEST_ASSERT_FALSE(RB02_CompassStore_Load(&back));
 }
 
 /* ======================================================================== */
@@ -1508,6 +2293,238 @@ static void test_hmc5883l_init_and_read_xzy_big_endian(void)
     TEST_ASSERT_EQUAL_INT(RB_MAG_ERR_OVERFLOW, rb_mag_hmc5883l.read(&fake_mag_bus, &st, ut));
 }
 
+/* An HMC5883L in the fake bus: a write of 1 to the mode register makes a
+ * single measurement of the field below plus the CRA bias, at the CRB gain.
+ * zDead: Z reads 64 counts whatever the field, as the bench chip did. */
+static float simHmcField[3] = {0.25f, -0.17f, 0.45f}; /* gauss, chip X Y Z */
+static bool simHmcZDead;
+static int simHmcMeasurements;
+
+static void sim_hmc_write(uint8_t addr, uint8_t reg, uint8_t value)
+{
+    if (addr != HMC || reg != 0x02 || value != 0x01)
+        return;
+    simHmcMeasurements++;
+    static const float lsbPerGauss[8] = {1370, 1090, 820, 660, 440, 390, 330, 230};
+    uint8_t cra = fake_mag_bus_reg(HMC, 0x00);
+    float gain = lsbPerGauss[fake_mag_bus_reg(HMC, 0x01) >> 5];
+    float bias = (cra & 0x03) == 1 ? 1.1f : (cra & 0x03) == 2 ? -1.1f : 0.0f;
+    int16_t c[3];
+    for (int k = 0; k < 3; k++)
+        c[k] = (int16_t)lroundf((simHmcField[k] + bias) * gain);
+    if (simHmcZDead)
+        c[2] = 64;
+    set_be16(HMC, 0x03, (uint16_t)c[0]);
+    set_be16(HMC, 0x05, (uint16_t)c[2]);
+    set_be16(HMC, 0x07, (uint16_t)c[1]);
+    fake_mag_bus_set_reg(HMC, 0x09, 0x01);
+}
+
+/* Datasheet self test at gain 5, positive and negative bias, single
+ * measurements: every axis must answer 243..575 counts. */
+static void test_hmc5883l_self_test(void)
+{
+    add_hmc();
+    fake_mag_bus_on_write(sim_hmc_write);
+    simHmcZDead = false;
+    simHmcMeasurements = 0;
+    rb_mag_state_t st;
+    rb_mag_self_test_t t;
+    TEST_ASSERT_NOT_NULL(rb_mag_hmc5883l.self_test);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_hmc5883l.self_test(&fake_mag_bus, &st, &t));
+    TEST_ASSERT_TRUE(t.pass);
+    /* 1.1 G at 390 LSB/G; the earth's field cancels */
+    for (int k = 0; k < 3; k++)
+        TEST_ASSERT_INT_WITHIN(1, 429, t.counts[k]);
+    TEST_ASSERT_INT_WITHIN(1, (int)lroundf((0.25f + 1.1f) * 390), t.pos[0]);
+    TEST_ASSERT_INT_WITHIN(1, (int)lroundf((0.25f - 1.1f) * 390), t.neg[0]);
+    TEST_ASSERT_EQUAL_INT16(243, t.lo[2]);
+    TEST_ASSERT_EQUAL_INT16(575, t.hi[2]);
+    /* Two samples per bias, the first discarded */
+    TEST_ASSERT_EQUAL_INT(4, simHmcMeasurements);
+    /* Gain, then per bias: CRA, single, single */
+    expect_write(0, HMC, 0x01, 0xA0);
+    expect_write(1, HMC, 0x00, 0x71);
+    expect_write(2, HMC, 0x02, 0x01);
+    expect_write(3, HMC, 0x02, 0x01);
+    expect_write(4, HMC, 0x00, 0x72);
+    expect_write(5, HMC, 0x02, 0x01);
+    expect_write(6, HMC, 0x02, 0x01);
+    /* Normal measurement again */
+    TEST_ASSERT_EQUAL_INT(10, fake_mag_bus_write_count());
+    expect_write(7, HMC, 0x00, 0x74);
+    expect_write(8, HMC, 0x01, 0x20);
+    expect_write(9, HMC, 0x02, 0x00);
+
+    /* A strong field on one axis (a magnet near the chip) still passes: it cancels */
+    simHmcField[0] = 0.9f;
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_hmc5883l.self_test(&fake_mag_bus, &st, &t));
+    TEST_ASSERT_TRUE(t.pass);
+    simHmcField[0] = 0.25f;
+
+    /* The bench chip: Z does not answer */
+    simHmcZDead = true;
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_hmc5883l.self_test(&fake_mag_bus, &st, &t));
+    TEST_ASSERT_FALSE(t.pass);
+    TEST_ASSERT_EQUAL_INT16(0, t.counts[2]);
+    TEST_ASSERT_INT_WITHIN(1, 429, t.counts[0]);
+    simHmcZDead = false;
+
+    /* A chip that never measures again (the first version's failure: the
+     * latched sample read as if biased) fails rather than passing on stale data */
+    fake_mag_bus_on_write(NULL);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_hmc5883l.self_test(&fake_mag_bus, &st, &t));
+    TEST_ASSERT_FALSE(t.pass);
+
+    /* No sample ever: an error, a bounded wait, and still restored */
+    fake_mag_bus_set_reg(HMC, 0x09, 0x00);
+    int before = fake_mag_bus_write_count();
+    uint32_t delayBefore = fake_mag_bus_delay_total_ms();
+    TEST_ASSERT_EQUAL_INT(RB_MAG_NO_DATA, rb_mag_hmc5883l.self_test(&fake_mag_bus, &st, &t));
+    TEST_ASSERT_FALSE(t.pass);
+    TEST_ASSERT_TRUE(fake_mag_bus_delay_total_ms() - delayBefore <= 200);
+    expect_write(fake_mag_bus_write_count() - 3, HMC, 0x00, 0x74);
+    TEST_ASSERT_TRUE(fake_mag_bus_write_count() > before);
+
+    TEST_ASSERT_NULL(rb_mag_qmc5883p.self_test);
+    TEST_ASSERT_NULL(rb_mag_qmc5883l.self_test);
+    TEST_ASSERT_NULL(rb_mag_mmc5883ma.self_test);
+}
+
+/* ---- AK8963 behind an MPU-9250 (GY-91) ---------------------------------- */
+#define AK 0x0C
+static uint8_t simMpuAddr;
+/* The MPU's bypass switch: the AK8963 appears on the bus once it is set */
+static void sim_mpu_write(uint8_t addr, uint8_t reg, uint8_t value)
+{
+    if (addr == simMpuAddr && reg == 0x37 && (value & 0x02))
+    {
+        fake_mag_bus_add(AK);
+        fake_mag_bus_set_reg(AK, 0x00, 0x48);
+        fake_mag_bus_set_reg(AK, 0x10, 128); /* ASA: adj 1 */
+        fake_mag_bus_set_reg(AK, 0x11, 176); /* 1.1875 */
+        fake_mag_bus_set_reg(AK, 0x12, 64);  /* 0.75 */
+    }
+}
+
+static void add_mpu(uint8_t addr, uint8_t whoAmI)
+{
+    simMpuAddr = addr;
+    fake_mag_bus_add(addr);
+    fake_mag_bus_set_reg(addr, 0x75, whoAmI);
+    fake_mag_bus_on_write(sim_mpu_write);
+}
+
+static void test_ak8963_probe_opens_the_bypass_of_an_mpu9250_only(void)
+{
+    /* Nothing on the bus */
+    TEST_ASSERT_FALSE(rb_mag_ak8963.probe(&fake_mag_bus));
+    TEST_ASSERT_EQUAL_INT(0, fake_mag_bus_write_count());
+    /* An MPU-6500 (most "GY-91"): no magnetometer, and never written to */
+    add_mpu(0x68, 0x70);
+    TEST_ASSERT_FALSE(rb_mag_ak8963.probe(&fake_mag_bus));
+    TEST_ASSERT_EQUAL_INT(0, fake_mag_bus_write_count());
+    /* Something else at 0x68 (a DS3231 RTC, say): not written to either */
+    fake_mag_bus_set_reg(0x68, 0x75, 0x00);
+    TEST_ASSERT_FALSE(rb_mag_ak8963.probe(&fake_mag_bus));
+    TEST_ASSERT_EQUAL_INT(0, fake_mag_bus_write_count());
+    fake_mag_bus_remove(0x68);
+
+    /* An MPU-9250 at 0x69 (AD0 high): bypass, then the AK8963 answers */
+    add_mpu(0x69, 0x71);
+    TEST_ASSERT_TRUE(rb_mag_ak8963.probe(&fake_mag_bus));
+    TEST_ASSERT_EQUAL_INT(4, fake_mag_bus_write_count());
+    expect_write(0, 0x69, 0x6B, 0x01); /* awake */
+    expect_write(1, 0x69, 0x6C, 0x3F); /* accel and gyro off: RB does not read them */
+    expect_write(2, 0x69, 0x6A, 0x00); /* its I2C master off */
+    expect_write(3, 0x69, 0x37, 0x02); /* bypass */
+    TEST_ASSERT_EQUAL_HEX8(0x0C, rb_mag_ak8963.addr);
+    /* Next time it is already visible: no writes */
+    TEST_ASSERT_TRUE(rb_mag_ak8963.probe(&fake_mag_bus));
+    TEST_ASSERT_EQUAL_INT(4, fake_mag_bus_write_count());
+}
+
+static void test_ak8963_init_read_with_sensitivity_adjustment(void)
+{
+    add_mpu(0x68, 0x73); /* MPU-9255 */
+    TEST_ASSERT_TRUE(rb_mag_ak8963.probe(&fake_mag_bus));
+    int w0 = fake_mag_bus_write_count();
+    rb_mag_state_t st;
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_ak8963.init(&fake_mag_bus, &st));
+    /* power down, fuse ROM, power down, 16-bit continuous 100 Hz */
+    TEST_ASSERT_EQUAL_INT(w0 + 4, fake_mag_bus_write_count());
+    expect_write(w0 + 0, AK, 0x0A, 0x00);
+    expect_write(w0 + 1, AK, 0x0A, 0x0F);
+    expect_write(w0 + 2, AK, 0x0A, 0x00);
+    expect_write(w0 + 3, AK, 0x0A, 0x16);
+
+    float ut[3];
+    TEST_ASSERT_EQUAL_INT(RB_MAG_NO_DATA, rb_mag_ak8963.read(&fake_mag_bus, &st, ut));
+    set_le16(AK, 0x03, 1000);
+    set_le16(AK, 0x05, (uint16_t)-1000);
+    set_le16(AK, 0x07, 500);
+    fake_mag_bus_set_reg(AK, 0x02, 0x01);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_ak8963.read(&fake_mag_bus, &st, ut));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 150.0f, ut[0]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, -178.125f, ut[1]);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 56.25f, ut[2]);
+    /* No new sample: the last one again */
+    fake_mag_bus_set_reg(AK, 0x02, 0x00);
+    set_le16(AK, 0x03, 0);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_ak8963.read(&fake_mag_bus, &st, ut));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 150.0f, ut[0]);
+    /* Magnetic overflow (ST2 HOFL) */
+    fake_mag_bus_set_reg(AK, 0x02, 0x01);
+    fake_mag_bus_set_reg(AK, 0x09, 0x08);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_ERR_OVERFLOW, rb_mag_ak8963.read(&fake_mag_bus, &st, ut));
+}
+
+static void test_ak8963_self_test(void)
+{
+    add_mpu(0x68, 0x71);
+    TEST_ASSERT_TRUE(rb_mag_ak8963.probe(&fake_mag_bus));
+    rb_mag_state_t st;
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_ak8963.init(&fake_mag_bus, &st));
+    /* The self-test field, as a good chip reports it */
+    set_le16(AK, 0x03, 50);
+    set_le16(AK, 0x05, (uint16_t)-40);
+    set_le16(AK, 0x07, (uint16_t)-2000);
+    fake_mag_bus_set_reg(AK, 0x02, 0x01);
+    int w0 = fake_mag_bus_write_count();
+    rb_mag_self_test_t t;
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_ak8963.self_test(&fake_mag_bus, &st, &t));
+    TEST_ASSERT_TRUE(t.pass);
+    TEST_ASSERT_EQUAL_INT16(50, t.counts[0]);
+    TEST_ASSERT_EQUAL_INT16(-47, t.counts[1]); /* -40 x 1.1875 */
+    TEST_ASSERT_EQUAL_INT16(-1500, t.counts[2]); /* -2000 x 0.75 */
+    TEST_ASSERT_EQUAL_INT16(-200, t.lo[0]);
+    TEST_ASSERT_EQUAL_INT16(-3200, t.lo[2]);
+    TEST_ASSERT_EQUAL_INT16(-800, t.hi[2]);
+    expect_write(w0 + 0, AK, 0x0A, 0x00); /* power down */
+    expect_write(w0 + 1, AK, 0x0C, 0x40); /* SELF */
+    expect_write(w0 + 2, AK, 0x0A, 0x18); /* self-test mode */
+    expect_write(w0 + 3, AK, 0x0C, 0x00); /* SELF off */
+    /* ... and back to continuous measurement */
+    const fake_mag_write_t *last = fake_mag_bus_write_log(fake_mag_bus_write_count() - 1);
+    TEST_ASSERT_EQUAL_HEX8(0x0A, last->reg);
+    TEST_ASSERT_EQUAL_HEX8(0x16, last->value);
+
+    /* A dead Z: no answer to the self-test field */
+    set_le16(AK, 0x07, (uint16_t)-10);
+    TEST_ASSERT_EQUAL_INT(RB_MAG_OK, rb_mag_ak8963.self_test(&fake_mag_bus, &st, &t));
+    TEST_ASSERT_FALSE(t.pass);
+}
+
+static void test_registry_finds_the_ak8963_of_a_gy91(void)
+{
+    add_mpu(0x68, 0x71);
+    rb_mag_registry_t reg;
+    RB_MagRegistry_Init(&reg);
+    TEST_ASSERT_TRUE(RB_MagRegistry_Probe(&reg, &fake_mag_bus, 0));
+    TEST_ASSERT_EQUAL_STRING("AK8963", reg.driver->name);
+    TEST_ASSERT_TRUE(reg.detectedAtBoot);
+}
+
 static void test_registry_finds_every_gy85_revision(void)
 {
     /* Each GY-85 carries the ITG-3205 (0x68) and the ADXL345 (0x53), plus one
@@ -1599,12 +2616,13 @@ static void test_registry_gives_up_a_dead_chip_and_finds_it_again(void)
         TEST_ASSERT_EQUAL_INT(RB_MAG_ERR_OFFLINE, RB_MagRegistry_Poll(&reg, &fake_mag_bus, now + ms, ut));
     TEST_ASSERT_EQUAL_INT(t, fake_mag_bus_transfers());
 
-    /* Re-probe while still dead: one ID read per driver */
+    /* Re-probe while still dead: one ID read per driver, and the AK8963 two more
+     * (the WHO_AM_I of an MPU at 0x68 and 0x69, which nobody answers) */
     now += RB_MAG_REPROBE_MS;
     uint8_t drivers;
     RB_MagRegistry_Drivers(&drivers);
     TEST_ASSERT_EQUAL_INT(RB_MAG_ERR_OFFLINE, RB_MagRegistry_Poll(&reg, &fake_mag_bus, now, ut));
-    TEST_ASSERT_EQUAL_INT(t + drivers, fake_mag_bus_transfers());
+    TEST_ASSERT_EQUAL_INT(t + drivers + 2, fake_mag_bus_transfers());
 
     /* Back: found at the next re-probe, and reading */
     fake_mag_bus_fail(QMC, false);
@@ -1636,7 +2654,7 @@ int main(void)
     RUN_TEST(test_golden_flight_20261128);
     RUN_TEST(test_cardinal_headings_east_is_90);
     RUN_TEST(test_tilt_compensation_holds_heading_in_bank_and_pitch);
-    RUN_TEST(test_mountings_are_24_distinct_rotations);
+    RUN_TEST(test_mountings_are_24_rotations_and_their_24_mirrors);
     RUN_TEST(test_angles_and_smoothing_wrap_the_short_way);
     RUN_TEST(test_align_to_gps_sets_the_offset);
     /* in-flight calibration */
@@ -1647,6 +2665,16 @@ int main(void)
     RUN_TEST(test_fit_rejects_cruise_only_data);
     RUN_TEST(test_fit_rejects_a_noisy_collection);
     RUN_TEST(test_collector_refuses_ground_and_needs_both_turns);
+    RUN_TEST(test_level_calibration_finds_the_mounting_without_a_vertical_axis);
+    RUN_TEST(test_level_calibration_dip_error_matters_only_banked);
+    RUN_TEST(test_level_calibration_refuses_what_it_cannot_use);
+    RUN_TEST(test_level_calibration_through_the_compass);
+    RUN_TEST(test_collector_is_not_filled_by_chip_noise);
+    RUN_TEST(test_swing_finds_every_mounting_and_the_offset);
+    RUN_TEST(test_swing_finds_a_turned_chip_and_the_centre);
+    RUN_TEST(test_swing_refuses_what_it_cannot_use);
+    RUN_TEST(test_collector_names_a_dead_axis_bench_hmc5883l);
+    RUN_TEST(test_collector_still_axis_limit_against_simulated_turns);
     /* gate */
     RUN_TEST(test_gate_frozen_vector_goes_invalid_after_40_reads);
     RUN_TEST(test_gate_stuck_axis_goes_invalid_after_60_samples);
@@ -1670,6 +2698,8 @@ int main(void)
     RUN_TEST(test_heading_source_mag_by_default_after_calibration);
     RUN_TEST(test_heading_source_pilot_choice_is_kept_when_mag_arrives);
     RUN_TEST(test_compass_settings_round_trip_through_nvs);
+    RUN_TEST(test_compass_filter_setting);
+    RUN_TEST(test_heading_source_inop);
     /* drivers */
     RUN_TEST(test_qmc5883p_probe_reads_only_and_checks_the_id);
     RUN_TEST(test_qmc5883p_init_and_read);
@@ -1679,6 +2709,11 @@ int main(void)
     RUN_TEST(test_qmc5883l_init_and_read);
     RUN_TEST(test_hmc5883l_probe_reads_only_and_checks_h43);
     RUN_TEST(test_hmc5883l_init_and_read_xzy_big_endian);
+    RUN_TEST(test_hmc5883l_self_test);
+    RUN_TEST(test_ak8963_probe_opens_the_bypass_of_an_mpu9250_only);
+    RUN_TEST(test_ak8963_init_read_with_sensitivity_adjustment);
+    RUN_TEST(test_ak8963_self_test);
+    RUN_TEST(test_registry_finds_the_ak8963_of_a_gy91);
     RUN_TEST(test_registry_finds_every_gy85_revision);
     RUN_TEST(test_registry_probe_order_and_no_chip);
     RUN_TEST(test_registry_gives_up_a_dead_chip_and_finds_it_again);

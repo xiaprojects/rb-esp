@@ -53,6 +53,10 @@
 #define RB02_COMPASS_MAX_DROPS_IN_ROW 20
 /* Exponential smoothing of the heading, per sample at 20 Hz */
 #define RB02_COMPASS_SMOOTH_ALPHA 0.25f
+/* Settings -> Compass filtering N: alpha 1 / (N + 1), 0 = none. The default
+ * is the RB02_COMPASS_SMOOTH_ALPHA the heading always had */
+#define RB02_COMPASS_FILTER_MAX 20
+#define RB02_COMPASS_FILTER_DEFAULT 3
 /* Heading jump check (not in roastbeef's maggate): a sample whose heading is
  * this far from the smoothed one is held, since no aircraft turns 20 degrees in
  * 50 ms. A corrupted I2C read can turn the vector without changing its length,
@@ -67,6 +71,16 @@
  * from the last stored one, so the points spread over the ellipsoid rather than
  * pile up in straight flight */
 #define RB02_COMPASS_CAL_MIN_STEP 0.03f
+/* The collector judges the step on the mean of the last few samples offered
+ * (and stores a shorter mean): the AK8963 (GY-91) has no averaging of its own and reads +-1 uT from
+ * one sample to the next, more than the step above, so on 2026-12-17 it filled
+ * the buffer standing still. 16 samples: 0.8 s at 20 Hz. It only decides when
+ * to store, so its lag costs nothing. */
+#define RB02_COMPASS_CAL_AVERAGE 16
+/* ... and stores the mean of the last 4 (0.2 s): half the noise. At 1 uT a
+ * level turn, which sees only the horizontal field (20-25 uT), would otherwise
+ * be at the 4 % residual limit from noise alone. */
+#define RB02_COMPASS_CAL_STORE_AVERAGE 4
 #define RB02_COMPASS_CAL_SECTORS 12  /* 30 degree heading sectors, per bank direction */
 #define RB02_COMPASS_CAL_BANK_DEG 15.0f
 #define RB02_COMPASS_CAL_COVERAGE_PCT 80
@@ -77,8 +91,50 @@
 #define RB02_COMPASS_CAL_SCALE_MIN_UT 10.0f
 #define RB02_COMPASS_CAL_SCALE_MAX_UT 120.0f
 #define RB02_COMPASS_CAL_SCALE_RATIO_MAX 1.6f
+/* An axis whose readings spread less than this fraction of the widest axis's
+ * did not see the turns: a dead axis (an HMC5883L on the bench, 2026-12-16, its
+ * Z stuck at 5.7 uT with one count of noise, which the gate's stuck-axis test
+ * does not catch: 0.02 of the widest), or a chip that was not turned with the
+ * unit. The calibration turns move every axis: in simulated turns at the 15
+ * degree coverage minimum the stillest axis spreads 0.19 or more of the widest,
+ * in every mounting (test_compass). */
+#define RB02_COMPASS_CAL_AXIS_STILL_RATIO 0.05f
 
-#define RB02_COMPASS_MOUNTINGS 24
+/* ---- Level calibration (RB-01's flat turn, fitted) --------------------------
+ * One full turn held level, on the ground or on a table. The two horizontal
+ * chip axes get an ellipse fit; the vertical one is never used: in flight the
+ * vertical field is computed from the dip angle (RB02_Compass_SetLevel). It
+ * works with a chip whose vertical axis is dead, as the 2026-12-16 bench
+ * HMC5883L, and finds the mounting by itself: the axis that stays still is
+ * vertical, and the gyro's turn direction says whether the chip is mirrored.
+ * Which horizontal axis points at the nose the turn cannot tell, and it is not
+ * just a heading offset: with the nose guessed aft, the tilt compensation is
+ * wrong and the heading in a bank comes out 180 degrees off. So a second step
+ * rocks the unit (nose up and down, wings left and right): of the four
+ * candidates only the right one gives a tilt-compensated heading that follows
+ * the gyro (RB02_Compass_LevelForward). */
+#define RB02_COMPASS_LEVEL_MAX_TILT_DEG 5.0f
+/* The vertical axis spreads less than this fraction of the stiller horizontal one */
+#define RB02_COMPASS_LEVEL_VERTICAL_RATIO 0.25f
+/* Plausible horizontal half-axes: the horizontal field is 5-40 uT on earth */
+#define RB02_COMPASS_LEVEL_SCALE_MIN_UT 5.0f
+/* |slope| of the field's angle against the gyro heading below which the turn
+ * direction is unclear (1 when the field turns with the unit) */
+#define RB02_COMPASS_LEVEL_MIN_SLOPE 0.5f
+#define RB02_COMPASS_DIP_DEFAULT_DEG 60.0f /* Italy 57-60, central Europe 63-67 */
+/* The rocking step: samples tilted between these, this many of them */
+#define RB02_COMPASS_LEVEL_TILT_MIN_DEG 10.0f
+#define RB02_COMPASS_LEVEL_TILT_MAX_DEG 45.0f
+#define RB02_COMPASS_LEVEL_TILT_SAMPLES 30
+/* The right candidate's heading follows the gyro within this spread (circular
+ * standard deviation, degrees), and every other is at least twice as spread */
+#define RB02_COMPASS_LEVEL_TILT_MAX_SPREAD_DEG 8.0f
+
+/* 24 right-angle rotations, then the same 24 mirrored (chip Y reversed): a
+ * clone or breakout with one axis reversed reads a heading that turns the wrong
+ * way, which no rotation fixes */
+#define RB02_COMPASS_ROTATIONS 24
+#define RB02_COMPASS_MOUNTINGS (2 * RB02_COMPASS_ROTATIONS)
 #define RB02_COMPASS_MOUNTING_DEFAULT 0 /* chip X forward, chip Z down: identity */
 
 typedef struct
@@ -122,6 +178,8 @@ typedef struct
     float headingOffset; /* degrees, added to the computed heading */
     float smoothAlpha;   /* 1 = no smoothing */
     bool collecting;     /* a calibration is being collected: the gate uses the raw magnitude */
+    bool level;          /* a level calibration: the vertical field comes from tanDip */
+    float tanDip;
 
     RB02_CompassGate gate;
     RB02_CompassGateResult lastGate;
@@ -153,14 +211,26 @@ float RB02_Compass_TiltHeading(float pitchDeg, float rollDeg, const float body[3
  * smoothing. NAN if the calibration is not usable. */
 float RB02_Compass_HeadingFromRaw(const RB02_CompassCal *cal, const float mount[3][3], float offsetDeg,
                                   float pitchDeg, float rollDeg, const float raw[3]);
+/* As HeadingFromRaw, for a level calibration: the chip axis the mounting puts
+ * vertical is not read; the body's vertical field is the one that makes the
+ * earth's down component tanDip (the horizontal field is 1 after calibration).
+ * NAN beyond 75 degrees of bank or pitch, where that is too ill-conditioned. */
+float RB02_Compass_HeadingFromRawLevel(const RB02_CompassCal *cal, const float mount[3][3], float offsetDeg,
+                                       float pitchDeg, float rollDeg, const float raw[3], float tanDip);
 /* Exponential smoothing on the shortest angular difference */
 float RB02_Compass_Smooth(float last, float now, float alpha);
+/* The smoothing alpha for filtering level n (0 = none), clamped to RB02_COMPASS_FILTER_MAX */
+float RB02_Compass_FilterAlpha(uint8_t n);
 
-/* ---- Mounting: the 24 right-angle orientations ----------------------------- */
-/* index / 4 is where chip X points (fwd, aft, right, left, down, up), index % 4
- * picks where chip Z points among the four directions square to it. */
+/* ---- Mounting: 24 right-angle orientations, and their mirror images -------- */
+/* r = index % 24: r / 4 is where chip X points (fwd, aft, right, left, down,
+ * up), r % 4 picks where chip Z points among the four directions square to it.
+ * index >= 24: the same, with chip Y the other way (a left-handed chip). */
 void RB02_Compass_MountMatrix(uint8_t index, float mount[3][3]);
-/* "X FWD Z DOWN" */
+/* The same, the chip then turned skewDeg about the body's vertical, clockwise
+ * seen from above (a breakout fitted at an angle): Rz(skew) * M. */
+void RB02_Compass_MountMatrixSkew(uint8_t index, float skewDeg, float mount[3][3]);
+/* "X FWD Z DOWN"; a mirrored one names Y too: "X FWD Y LEFT Z DOWN" */
 const char *RB02_Compass_MountName(uint8_t index);
 
 /* ---- Gate ------------------------------------------------------------------ */
@@ -174,6 +244,9 @@ const char *RB02_Compass_GateName(RB02_CompassGateResult r);
 void RB02_Compass_Init(RB02_Compass *c);
 void RB02_Compass_SetCalibration(RB02_Compass *c, const RB02_CompassCal *cal);
 void RB02_Compass_SetMounting(RB02_Compass *c, uint8_t index);
+void RB02_Compass_SetMountingSkew(RB02_Compass *c, uint8_t index, float skewDeg);
+/* level: the calibration is a level one; dipDeg: the local dip, down positive */
+void RB02_Compass_SetLevel(RB02_Compass *c, bool level, float dipDeg);
 /* One sample from the driver loop. Returns c->valid. */
 bool RB02_Compass_Update(RB02_Compass *c, const float raw[3], float pitchDeg, float rollDeg);
 /* The chip stopped answering */
@@ -191,6 +264,16 @@ typedef enum
     RB02_COMPASS_FIT_DEGENERATE,     /* not an ellipsoid: the data do not pin it down */
     RB02_COMPASS_FIT_IMPLAUSIBLE,    /* a half-axis out of range, or too unequal */
     RB02_COMPASS_FIT_RESIDUAL_HIGH,  /* the points are not on one ellipsoid */
+    RB02_COMPASS_FIT_STILL_X,        /* chip X barely moved: dead axis, or the chip was not turned */
+    RB02_COMPASS_FIT_STILL_Y,
+    RB02_COMPASS_FIT_STILL_Z,
+    RB02_COMPASS_FIT_NOT_FLAT,       /* level: no chip axis stayed still (tilted, or not square) */
+    RB02_COMPASS_FIT_NO_TURN,        /* level: the field did not follow the gyro's turn */
+    RB02_COMPASS_FIT_NO_TILT,        /* level: the rocking did not tell which way is forward */
+    RB02_COMPASS_FIT_SWING_FEW,      /* swing: fewer than two points a quarter turn apart */
+    RB02_COMPASS_FIT_SWING_MISMATCH, /* swing: no mounting reads the points where they were */
+    RB02_COMPASS_FIT_SWING_UNCLEAR,  /* swing: two different mountings read them */
+    RB02_COMPASS_FIT_SWING_ORDER,    /* swing: the gyro saw no quarter turn right from one point to the next */
 } RB02_CompassFitResult;
 
 typedef struct
@@ -204,9 +287,15 @@ typedef struct
     float last[3];
     bool haveLast;
     bool active;
+    float recent[RB02_COMPASS_CAL_AVERAGE][3]; /* the samples averaged */
+    uint8_t recentCount;
+    uint8_t recentNext;
+    bool level; /* a level calibration: one bin per heading sector, whatever the bank */
 } RB02_CompassCollector;
 
 void RB02_CompassCollector_Start(RB02_CompassCollector *col, float (*buffer)[3], uint16_t capacity);
+/* The same, for a level calibration. The caller offers only level samples. */
+void RB02_CompassCollector_StartLevel(RB02_CompassCollector *col, float (*buffer)[3], uint16_t capacity);
 void RB02_CompassCollector_Stop(RB02_CompassCollector *col);
 /* Offer one gated raw sample. headingDeg is any heading that turns with the
  * aircraft (the gyro is fine: only the sector counts). inFlight false refuses
@@ -221,9 +310,72 @@ bool RB02_CompassCollector_Ready(const RB02_CompassCollector *col);
  * conditioning. residualPct is the RMS of |calibrated| - 1. Never min/max. */
 RB02_CompassFitResult RB02_Compass_FitEllipsoid(const float (*samples)[3], uint16_t count, RB02_CompassCal *out,
                                                 float *residualPct);
-/* The fit of a collection, with the coverage check */
+/* The fit of a collection, with the coverage and still axis checks */
 RB02_CompassFitResult RB02_CompassCollector_Fit(const RB02_CompassCollector *col, RB02_CompassCal *out,
                                                 float *residualPct);
+/* Level fit: samples from one level turn, headings[i] the gyro heading when
+ * sample i was stored. Gives the calibration (the vertical axis: its mean and
+ * the horizontal scale, unused) and the mounting it found. */
+RB02_CompassFitResult RB02_Compass_FitLevel(const float (*samples)[3], const float *headings, uint16_t count,
+                                            RB02_CompassCal *out, uint8_t *mounting, float *residualPct);
+/* The rocking step: of the four mountings that turn `guess` about the vertical,
+ * the one whose tilt-compensated heading of the n tilted samples (raw, with
+ * their pitch, roll and gyro heading) keeps the steadiest difference to the
+ * gyro. RB02_COMPASS_FIT_OK and *mounting, or RB02_COMPASS_FIT_NO_TILT when
+ * none is clearly right. spreadDeg: the chosen one's spread. */
+RB02_CompassFitResult RB02_Compass_LevelForward(const RB02_CompassCal *cal, uint8_t guess, const float (*raw)[3],
+                                                const float *pitch, const float *roll, const float *gyro, uint16_t n,
+                                                float tanDip, uint8_t *mounting, float *spreadDeg);
+/* ---- Compass swing: the mounting and the heading offset, no gyro ---------- */
+/* With a calibration (offset and scale) in hand, the unit is held level
+ * pointing magnetic North, then East, South and West (point k at 90 k
+ * degrees), and each point is the mean of a still second or two. Every
+ * mounting turns the points into headings: the right one reads them a quarter
+ * turn apart, the right way round, with the same dip at each. The dip's sign
+ * rules out the chip upside down.
+ * North gives the skew: what is left once the points read a quarter turn
+ * apart is the chip turned on the airframe (a breakout fitted at an angle),
+ * taken into the mounting, so the tilt compensation uses the chip's real axes.
+ * The four axis mountings a quarter turn apart are then one and the same:
+ * the one with the smallest skew is named.
+ * With three or four points the horizontal centre is also measured: held level
+ * and turned, the field traces a circle, and where its centre is off the
+ * calibration's the hard iron changed (the place, the unit's own current) or
+ * the 3D fit missed it; that is the classic swing's B and C coefficients.
+ * Needs two points a quarter turn apart; four also give the deviation at each. A turn left by mistake (West marked as East)
+ * would make the mirrored mounting read the points perfectly: the gyro, which
+ * only has to tell a quarter turn right from a left one, rules that out. */
+#define RB02_COMPASS_SWING_POINTS 4
+#define RB02_COMPASS_SWING_MAX_TILT_DEG 10.0f      /* a point taken more tilted is refused */
+#define RB02_COMPASS_SWING_MAX_ERR_DEG 15.0f       /* a point read further off: not this mounting */
+#define RB02_COMPASS_SWING_MAX_DIP_SPREAD_DEG 10.0f /* the dip at each point, within this of their mean */
+#define RB02_COMPASS_SWING_MAX_CENTRE 0.3f         /* the centre may move this much (field = 1) */
+#define RB02_COMPASS_SWING_TURN_TOL_DEG 45.0f      /* the gyro's turn between points: 90 within this */
+typedef struct
+{
+    bool taken;
+    float raw[3]; /* uT, chip frame, the mean while held */
+    float pitch;
+    float roll;
+    float gyro; /* the gyro heading: only its turn from point to point is used */
+} RB02_CompassSwingPoint;
+typedef struct
+{
+    uint8_t mounting;
+    float skewDeg;                                /* RB02_Compass_MountMatrixSkew(), within 50 */
+    RB02_CompassCal cal;                          /* the calibration with the centre measured */
+    float centreUt;                               /* how far the centre moved, uT */
+    float dipDeg;                                 /* the dip measured: a disturbed place shows here */
+    float deviation[RB02_COMPASS_SWING_POINTS];   /* reading - point; NAN: not taken */
+    float errDeg;                                 /* the largest |deviation| */
+} RB02_CompassSwingResult;
+/* OK: out holds the mounting, the skew and the calibration. Otherwise out holds
+ * the closest candidate, for the diagnostics. dipDeg: only its sign is used
+ * (down positive: north). */
+RB02_CompassFitResult RB02_Compass_Swing(const RB02_CompassCal *cal, const RB02_CompassSwingPoint *points,
+                                         float dipDeg, RB02_CompassSwingResult *out);
+RB02_CompassFitResult RB02_CompassCollector_FitLevel(const RB02_CompassCollector *col, const float *headings,
+                                                     RB02_CompassCal *out, uint8_t *mounting, float *residualPct);
 const char *RB02_Compass_FitName(RB02_CompassFitResult r);
 
 #endif

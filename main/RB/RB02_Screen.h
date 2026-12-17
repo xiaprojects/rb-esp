@@ -13,6 +13,12 @@
  */
 #include "RB02_Defines.h"
 
+// A template (or the host simulator, simulator/) may set the panel size itself,
+// to lay out a display that has no driver yet
+#if defined(RB_SCREEN_WIDTH) != defined(RB_SCREEN_HEIGHT)
+#error Define both RB_SCREEN_WIDTH and RB_SCREEN_HEIGHT, or neither
+#endif
+#ifndef RB_SCREEN_WIDTH
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // ESP32-S3-Touch-AMOLED-1.75: CO5300 466x466 round AMOLED
 #define RB_SCREEN_WIDTH  466
@@ -21,6 +27,7 @@
 // 2.1 / 2.8 round RGB panels
 #define RB_SCREEN_WIDTH  480
 #define RB_SCREEN_HEIGHT 480
+#endif
 #endif
 
 #define RB_SCREEN_HALF_WIDTH  (RB_SCREEN_WIDTH / 2)

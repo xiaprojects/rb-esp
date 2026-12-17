@@ -31,6 +31,7 @@ idf_component_register(
                               "Magnetometer/mag_qmc5883p.c"
                               "Magnetometer/mag_qmc5883l.c"
                               "Magnetometer/mag_hmc5883l.c"
+                              "Magnetometer/mag_ak8963.c"
                               "RB/RB02_DataLogger.c"
                               "RB/RB02_Navigator.c"
                               "RB/RB02_Workflow.c"

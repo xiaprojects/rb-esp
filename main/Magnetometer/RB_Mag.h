@@ -59,7 +59,18 @@ typedef struct
     bool haveLast;
     bool measuring;    /* MMC5883MA: a measurement is in progress */
     uint16_t sinceSet; /* MMC5883MA: samples since the last SET pulse */
+    float adj[3];      /* AK8963: fuse ROM sensitivity adjustment per axis */
 } rb_mag_state_t;
+
+/* A chip's built-in self test: it biases its own sensors with a known field */
+typedef struct
+{
+    int16_t counts[3]; /* chip X, Y, Z: the response to the test bias, raw counts */
+    int16_t pos[3];    /* the samples it comes from, where the chip has two (HMC5883L: */
+    int16_t neg[3];    /* positive and negative bias; counts = (pos - neg) / 2) */
+    int16_t lo[3], hi[3]; /* the datasheet's limits, per axis */
+    bool pass;
+} rb_mag_self_test_t;
 
 typedef struct
 {
@@ -73,6 +84,9 @@ typedef struct
     /* RB_MAG_OK with ut[] filled (a new sample, or the last one again when the
      * chip has nothing new), RB_MAG_NO_DATA before the first sample, or an error. */
     int (*read)(const rb_mag_bus_t *bus, rb_mag_state_t *st, float ut[3]);
+    /* Optional (NULL: the chip has none). Runs the self test, then initialises
+     * the chip again as init() does. Blocks a few hundred ms: on the ground only. */
+    int (*self_test)(const rb_mag_bus_t *bus, rb_mag_state_t *st, rb_mag_self_test_t *out);
 } rb_mag_driver_t;
 
 /* The drivers, one per file */
@@ -80,6 +94,7 @@ extern const rb_mag_driver_t rb_mag_mmc5883ma;
 extern const rb_mag_driver_t rb_mag_qmc5883p;
 extern const rb_mag_driver_t rb_mag_qmc5883l; /* GY-85 / GY-271 clones */
 extern const rb_mag_driver_t rb_mag_hmc5883l; /* original GY-85 / GY-271 */
+extern const rb_mag_driver_t rb_mag_ak8963;   /* inside the MPU-9250: GY-91, GY-9250 */
 
 /* ---- Registry (RB_MagRegistry.c) ------------------------------------------ */
 

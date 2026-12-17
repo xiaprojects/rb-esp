@@ -115,12 +115,41 @@ float RB02_Compass_HeadingFromRaw(const RB02_CompassCal *cal, const float mount[
     return RB02_Compass_NormalizeDeg(RB02_Compass_TiltHeading(pitchDeg, rollDeg, b) + offsetDeg);
 }
 
+float RB02_Compass_HeadingFromRawLevel(const RB02_CompassCal *cal, const float mount[3][3], float offsetDeg,
+                                       float pitchDeg, float rollDeg, const float raw[3], float tanDip)
+{
+    if (!cal_usable(cal))
+        return NAN;
+    float c[3], b[3];
+    for (int k = 0; k < 3; k++)
+        c[k] = (raw[k] - cal->offset[k]) / cal->scale[k];
+    /* The chip axis the mounting puts vertical is not read */
+    for (int k = 0; k < 3; k++)
+        if (fabsf(mount[2][k]) > 0.5f)
+            c[k] = 0.0f;
+    RB02_Compass_ToBody(mount, c, b);
+    float th = pitchDeg * RB02_COMPASS_DEG2RAD, ph = rollDeg * RB02_COMPASS_DEG2RAD;
+    float cc = cosf(ph) * cosf(th);
+    if (cc < 0.25f) /* beyond 75 degrees, or inverted */
+        return NAN;
+    /* earth down = -sin(th) bx + sin(ph) cos(th) by + cos(ph) cos(th) bz = tanDip */
+    b[2] = (tanDip + sinf(th) * b[0] - sinf(ph) * cosf(th) * b[1]) / cc;
+    return RB02_Compass_NormalizeDeg(RB02_Compass_TiltHeading(pitchDeg, rollDeg, b) + offsetDeg);
+}
+
 float RB02_Compass_Smooth(float last, float now, float alpha)
 {
     if (alpha >= 1.0f)
         return RB02_Compass_NormalizeDeg(now);
     last = RB02_Compass_NormalizeDeg(last);
     return RB02_Compass_NormalizeDeg(last + alpha * RB02_Compass_DiffDeg(now, last));
+}
+
+float RB02_Compass_FilterAlpha(uint8_t n)
+{
+    if (n > RB02_COMPASS_FILTER_MAX)
+        n = RB02_COMPASS_FILTER_MAX;
+    return 1.0f / (float)(n + 1);
 }
 
 /* ---- Mounting --------------------------------------------------------------- */
@@ -153,13 +182,16 @@ void RB02_Compass_MountMatrix(uint8_t index, float mount[3][3])
 {
     if (index >= RB02_COMPASS_MOUNTINGS)
         index = RB02_COMPASS_MOUNTING_DEFAULT;
+    bool mirrored = index >= RB02_COMPASS_ROTATIONS;
+    index %= RB02_COMPASS_ROTATIONS;
     const float *x = dirVec[index / 4];
     const float *z = dirVec[zChoices[index / 4][index % 4]];
-    /* Right handed: chip Y = chip Z x chip X */
+    /* Right handed: chip Y = chip Z x chip X; mirrored: the opposite */
+    float sy = mirrored ? -1.0f : 1.0f;
     float y[3] = {
-        z[1] * x[2] - z[2] * x[1],
-        z[2] * x[0] - z[0] * x[2],
-        z[0] * x[1] - z[1] * x[0],
+        sy * (z[1] * x[2] - z[2] * x[1]),
+        sy * (z[2] * x[0] - z[0] * x[2]),
+        sy * (z[0] * x[1] - z[1] * x[0]),
     };
     /* Column j is where chip axis j points in the body frame */
     for (int r = 0; r < 3; r++)
@@ -170,17 +202,42 @@ void RB02_Compass_MountMatrix(uint8_t index, float mount[3][3])
     }
 }
 
+void RB02_Compass_MountMatrixSkew(uint8_t index, float skewDeg, float mount[3][3])
+{
+    float m[3][3];
+    RB02_Compass_MountMatrix(index, m);
+    float c = cosf(skewDeg * RB02_COMPASS_DEG2RAD), s = sinf(skewDeg * RB02_COMPASS_DEG2RAD);
+    for (int col = 0; col < 3; col++)
+    {
+        mount[0][col] = c * m[0][col] - s * m[1][col];
+        mount[1][col] = s * m[0][col] + c * m[1][col];
+        mount[2][col] = m[2][col];
+    }
+}
+
 const char *RB02_Compass_MountName(uint8_t index)
 {
     static char buf[24];
     if (index >= RB02_COMPASS_MOUNTINGS)
         index = RB02_COMPASS_MOUNTING_DEFAULT;
+    bool mirrored = index >= RB02_COMPASS_ROTATIONS;
+    index %= RB02_COMPASS_ROTATIONS;
     const char *x = dirName[index / 4];
     const char *z = dirName[zChoices[index / 4][index % 4]];
+    /* Where chip Y points: in a mirrored mounting it is not the right-handed one */
+    float m[3][3];
+    RB02_Compass_MountMatrix((uint8_t)(index + (mirrored ? RB02_COMPASS_ROTATIONS : 0)), m);
+    const char *y = "";
+    for (int d = 0; d < 6; d++)
+        if (m[0][1] == dirVec[d][0] && m[1][1] == dirVec[d][1] && m[2][1] == dirVec[d][2])
+            y = dirName[d];
     /* No snprintf: keep the core free of stdio */
     char *p = buf;
-    const char *parts[] = {"X ", x, " Z ", z};
-    for (unsigned i = 0; i < 4; i++)
+    const char *rot[] = {"X ", x, " Z ", z};
+    const char *mir[] = {"X ", x, " Y ", y, " Z ", z};
+    const char *const *parts = mirrored ? mir : rot;
+    unsigned nparts = mirrored ? 6 : 4;
+    for (unsigned i = 0; i < nparts; i++)
         for (const char *s = parts[i]; *s; s++)
             *p++ = *s;
     *p = 0;
@@ -321,6 +378,19 @@ void RB02_Compass_SetMounting(RB02_Compass *c, uint8_t index)
     c->haveHeading = false;
 }
 
+void RB02_Compass_SetMountingSkew(RB02_Compass *c, uint8_t index, float skewDeg)
+{
+    RB02_Compass_MountMatrixSkew(index, skewDeg, c->mount);
+    c->haveHeading = false;
+}
+
+void RB02_Compass_SetLevel(RB02_Compass *c, bool level, float dipDeg)
+{
+    c->level = level;
+    c->tanDip = tanf(dipDeg * RB02_COMPASS_DEG2RAD);
+    c->haveHeading = false;
+}
+
 void RB02_Compass_Invalidate(RB02_Compass *c)
 {
     c->valid = false;
@@ -361,8 +431,10 @@ bool RB02_Compass_Update(RB02_Compass *c, const float raw[3], float pitchDeg, fl
         c->valid = false;
         return false;
     }
-    float h = RB02_Compass_HeadingFromRaw(&c->cal, (const float(*)[3])c->mount, c->headingOffset, pitchDeg, rollDeg,
-                                          raw);
+    float h = c->level ? RB02_Compass_HeadingFromRawLevel(&c->cal, (const float(*)[3])c->mount, c->headingOffset,
+                                                          pitchDeg, rollDeg, raw, c->tanDip)
+                       : RB02_Compass_HeadingFromRaw(&c->cal, (const float(*)[3])c->mount, c->headingOffset, pitchDeg,
+                                                     rollDeg, raw);
     if (isnan(h))
     {
         c->valid = false;
@@ -412,6 +484,12 @@ void RB02_CompassCollector_Start(RB02_CompassCollector *col, float (*buffer)[3],
     col->active = true;
 }
 
+void RB02_CompassCollector_StartLevel(RB02_CompassCollector *col, float (*buffer)[3], uint16_t capacity)
+{
+    RB02_CompassCollector_Start(col, buffer, capacity);
+    col->level = true;
+}
+
 void RB02_CompassCollector_Stop(RB02_CompassCollector *col)
 {
     col->active = false;
@@ -428,7 +506,14 @@ bool RB02_CompassCollector_Add(RB02_CompassCollector *col, const float raw[3], f
         col->onGround++;
         return false;
     }
-    if (fabsf(rollDeg) >= RB02_COMPASS_CAL_BANK_DEG && fabsf(rollDeg) < 90.0f && !isnan(headingDeg))
+    if (col->level && !isnan(headingDeg))
+    {
+        unsigned sector = (unsigned)(RB02_Compass_NormalizeDeg(headingDeg) / (360.0f / RB02_COMPASS_CAL_SECTORS));
+        if (sector >= RB02_COMPASS_CAL_SECTORS)
+            sector = RB02_COMPASS_CAL_SECTORS - 1;
+        col->bins |= 1u << sector;
+    }
+    else if (fabsf(rollDeg) >= RB02_COMPASS_CAL_BANK_DEG && fabsf(rollDeg) < 90.0f && !isnan(headingDeg))
     {
         unsigned sector = (unsigned)(RB02_Compass_NormalizeDeg(headingDeg) / (360.0f / RB02_COMPASS_CAL_SECTORS));
         if (sector >= RB02_COMPASS_CAL_SECTORS)
@@ -438,16 +523,39 @@ bool RB02_CompassCollector_Add(RB02_CompassCollector *col, const float raw[3], f
     }
     if (col->count >= col->capacity)
         return false;
-    float n2 = raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2];
+    /* The mean of the last RB02_COMPASS_CAL_AVERAGE samples: chip noise is not a step */
+    memcpy(col->recent[col->recentNext], raw, sizeof(col->recent[0]));
+    col->recentNext = (uint8_t)((col->recentNext + 1) % RB02_COMPASS_CAL_AVERAGE);
+    if (col->recentCount < RB02_COMPASS_CAL_AVERAGE)
+        col->recentCount++;
+    float mean[3] = {0, 0, 0};
+    for (unsigned i = 0; i < col->recentCount; i++)
+        for (int k = 0; k < 3; k++)
+            mean[k] += col->recent[i][k];
+    for (int k = 0; k < 3; k++)
+        mean[k] /= col->recentCount;
+    /* Has the field moved? Judged on the mean, so noise is not a step. What is
+     * stored is the mean of only the last RB02_COMPASS_CAL_STORE_AVERAGE: it
+     * halves the noise, where a longer one taken across a quick roll reversal
+     * would sit off the ellipsoid. */
+    float stored[3] = {0, 0, 0};
+    unsigned ns = col->recentCount < RB02_COMPASS_CAL_STORE_AVERAGE ? col->recentCount : RB02_COMPASS_CAL_STORE_AVERAGE;
+    for (unsigned i = 0; i < ns; i++)
+    {
+        unsigned j = (col->recentNext + RB02_COMPASS_CAL_AVERAGE - 1 - i) % RB02_COMPASS_CAL_AVERAGE;
+        for (int k = 0; k < 3; k++)
+            stored[k] += col->recent[j][k] / (float)ns;
+    }
+    float n2 = mean[0] * mean[0] + mean[1] * mean[1] + mean[2] * mean[2];
     if (col->haveLast)
     {
-        float d0 = raw[0] - col->last[0], d1 = raw[1] - col->last[1], d2 = raw[2] - col->last[2];
+        float d0 = mean[0] - col->last[0], d1 = mean[1] - col->last[1], d2 = mean[2] - col->last[2];
         float step = RB02_COMPASS_CAL_MIN_STEP;
         if (d0 * d0 + d1 * d1 + d2 * d2 < step * step * n2)
             return false;
     }
-    memcpy(col->samples[col->count], raw, sizeof(float) * 3);
-    memcpy(col->last, raw, sizeof(col->last));
+    memcpy(col->samples[col->count], stored, sizeof(float) * 3);
+    memcpy(col->last, mean, sizeof(col->last));
     col->haveLast = true;
     col->count++;
     return true;
@@ -456,16 +564,18 @@ bool RB02_CompassCollector_Add(RB02_CompassCollector *col, const float raw[3], f
 uint8_t RB02_CompassCollector_CoveragePct(const RB02_CompassCollector *col)
 {
     unsigned filled = 0;
-    for (unsigned i = 0; i < 2 * RB02_COMPASS_CAL_SECTORS; i++)
+    unsigned bins = (col->level ? 1u : 2u) * RB02_COMPASS_CAL_SECTORS;
+    for (unsigned i = 0; i < bins; i++)
         if (col->bins & (1u << i))
             filled++;
-    return (uint8_t)(filled * 100u / (2u * RB02_COMPASS_CAL_SECTORS));
+    return (uint8_t)(filled * 100u / bins);
 }
 
 bool RB02_CompassCollector_Ready(const RB02_CompassCollector *col)
 {
+    /* A level calibration needs the whole turn: every sector */
     return col->count >= RB02_COMPASS_CAL_MIN_SAMPLES &&
-           RB02_CompassCollector_CoveragePct(col) >= RB02_COMPASS_CAL_COVERAGE_PCT;
+           RB02_CompassCollector_CoveragePct(col) >= (col->level ? 100 : RB02_COMPASS_CAL_COVERAGE_PCT);
 }
 
 /* Solves the n x n system a x = b in place, partial pivoting. false if singular. */
@@ -625,7 +735,466 @@ RB02_CompassFitResult RB02_CompassCollector_Fit(const RB02_CompassCollector *col
         return RB02_COMPASS_FIT_TOO_FEW;
     if (RB02_CompassCollector_CoveragePct(col) < RB02_COMPASS_CAL_COVERAGE_PCT)
         return RB02_COMPASS_FIT_LOW_COVERAGE;
+
+    /* Spread (standard deviation) of each chip axis over the collection */
+    double mean[3] = {0, 0, 0}, var[3] = {0, 0, 0};
+    for (uint16_t i = 0; i < col->count; i++)
+        for (int k = 0; k < 3; k++)
+            mean[k] += col->samples[i][k];
+    for (int k = 0; k < 3; k++)
+        mean[k] /= col->count;
+    for (uint16_t i = 0; i < col->count; i++)
+        for (int k = 0; k < 3; k++)
+        {
+            double d = col->samples[i][k] - mean[k];
+            var[k] += d * d;
+        }
+    double widest = 0.0;
+    for (int k = 0; k < 3; k++)
+        if (var[k] > widest)
+            widest = var[k];
+    for (int k = 0; k < 3; k++)
+        if (var[k] < (double)RB02_COMPASS_CAL_AXIS_STILL_RATIO * RB02_COMPASS_CAL_AXIS_STILL_RATIO * widest)
+            return (RB02_CompassFitResult)(RB02_COMPASS_FIT_STILL_X + k);
     return RB02_Compass_FitEllipsoid((const float(*)[3])col->samples, col->count, out, residualPct);
+}
+
+RB02_CompassFitResult RB02_Compass_FitLevel(const float (*samples)[3], const float *headings, uint16_t count,
+                                            RB02_CompassCal *out, uint8_t *mounting, float *residualPct)
+{
+    if (residualPct)
+        *residualPct = NAN;
+    if (count < RB02_COMPASS_CAL_MIN_SAMPLES)
+        return RB02_COMPASS_FIT_TOO_FEW;
+
+    /* The vertical chip axis: the one that stayed still */
+    double mu[3] = {0, 0, 0}, var[3] = {0, 0, 0};
+    for (uint16_t n = 0; n < count; n++)
+        for (int k = 0; k < 3; k++)
+            mu[k] += samples[n][k];
+    for (int k = 0; k < 3; k++)
+        mu[k] /= count;
+    for (uint16_t n = 0; n < count; n++)
+        for (int k = 0; k < 3; k++)
+            var[k] += (samples[n][k] - mu[k]) * (samples[n][k] - mu[k]);
+    int kv = 0;
+    for (int k = 1; k < 3; k++)
+        if (var[k] < var[kv])
+            kv = k;
+    int ki = kv == 0 ? 1 : 0;           /* forward: chip X, else Y */
+    int kj = 3 - kv - ki;               /* the other horizontal axis */
+    double vmin = var[ki] < var[kj] ? var[ki] : var[kj];
+    double ratio = RB02_COMPASS_LEVEL_VERTICAL_RATIO;
+    if (!(var[kv] < ratio * ratio * vmin))
+        return RB02_COMPASS_FIT_NOT_FLAT;
+
+    /* Ellipse A u^2 + B v^2 + C u + D v = 1 on the horizontal axes, centred and
+     * scaled for conditioning as the 3D fit */
+    double ks = sqrt((var[ki] + var[kj]) / count);
+    if (!(ks > 0.0))
+        return RB02_COMPASS_FIT_DEGENERATE;
+    double N[6][6] = {{0}};
+    double rhs[6] = {0};
+    for (uint16_t n = 0; n < count; n++)
+    {
+        double u = (samples[n][ki] - mu[ki]) / ks, v = (samples[n][kj] - mu[kj]) / ks;
+        double row[4] = {u * u, v * v, u, v};
+        for (int r = 0; r < 4; r++)
+        {
+            rhs[r] += row[r];
+            for (int c = 0; c < 4; c++)
+                N[r][c] += row[r] * row[c];
+        }
+    }
+    double p[6];
+    if (!solve(N, rhs, p, 4) || !(p[0] > 0.0) || !(p[1] > 0.0))
+        return RB02_COMPASS_FIT_DEGENERATE;
+    double o[2] = {-p[2] / (2.0 * p[0]), -p[3] / (2.0 * p[1])};
+    double G = 1.0 + p[0] * o[0] * o[0] + p[1] * o[1] * o[1];
+    if (!(G > 0.0))
+        return RB02_COMPASS_FIT_DEGENERATE;
+    double s[2] = {sqrt(G / p[0]), sqrt(G / p[1])};
+
+    RB02_CompassCal cal;
+    cal.offset[ki] = (float)(o[0] * ks + mu[ki]);
+    cal.offset[kj] = (float)(o[1] * ks + mu[kj]);
+    cal.scale[ki] = (float)(s[0] * ks);
+    cal.scale[kj] = (float)(s[1] * ks);
+    cal.offset[kv] = (float)mu[kv];
+    cal.scale[kv] = 0.5f * (cal.scale[ki] + cal.scale[kj]);
+    cal.valid = true;
+
+    /* Residual, and the field's angle against the gyro heading */
+    double ss = 0.0, sxy = 0.0, sxx = 0.0, lastA = 0.0;
+    for (uint16_t n = 0; n < count; n++)
+    {
+        double u = (samples[n][ki] - cal.offset[ki]) / cal.scale[ki];
+        double v = (samples[n][kj] - cal.offset[kj]) / cal.scale[kj];
+        double e = sqrt(u * u + v * v) - 1.0;
+        ss += e * e;
+        double a = atan2(v, u) / RB02_COMPASS_DEG2RAD;
+        if (n > 0 && headings && !isnan(headings[n]) && !isnan(headings[n - 1]))
+        {
+            double da = RB02_Compass_DiffDeg((float)a, (float)lastA);
+            double dh = RB02_Compass_DiffDeg(headings[n], headings[n - 1]);
+            sxy += da * dh;
+            sxx += dh * dh;
+        }
+        lastA = a;
+    }
+    float residual = (float)(100.0 * sqrt(ss / count));
+    if (residualPct)
+        *residualPct = residual;
+    if (out)
+        *out = cal;
+
+    float smin = cal.scale[ki] < cal.scale[kj] ? cal.scale[ki] : cal.scale[kj];
+    float smax = cal.scale[ki] > cal.scale[kj] ? cal.scale[ki] : cal.scale[kj];
+    if (smin < RB02_COMPASS_LEVEL_SCALE_MIN_UT || smax > RB02_COMPASS_CAL_SCALE_MAX_UT ||
+        smax > RB02_COMPASS_CAL_SCALE_RATIO_MAX * smin)
+        return RB02_COMPASS_FIT_IMPLAUSIBLE;
+    if (residual > RB02_COMPASS_CAL_RESIDUAL_MAX_PCT)
+        return RB02_COMPASS_FIT_RESIDUAL_HIGH;
+
+    /* With chip kj to the right wing the field's body angle atan2(right, fwd)
+     * is -heading: it turns against the gyro. Turning with it, kj is left. */
+    if (!(sxx > 0.0) || fabs(sxy / sxx) < RB02_COMPASS_LEVEL_MIN_SLOPE)
+        return RB02_COMPASS_FIT_NO_TURN;
+    float right = sxy / sxx < 0.0 ? 1.0f : -1.0f;
+
+    /* The mounting with chip ki forward, kj right (or left), kv down (else up) */
+    int found = -1;
+    for (int pass = 0; pass < 2 && found < 0; pass++)
+        for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS && found < 0; idx++)
+        {
+            float m[3][3];
+            RB02_Compass_MountMatrix(idx, m);
+            if (m[0][ki] == 1.0f && m[1][kj] == right && m[2][kv] == (pass == 0 ? 1.0f : -1.0f))
+                found = idx;
+        }
+    if (found < 0)
+        return RB02_COMPASS_FIT_DEGENERATE;
+    if (mounting)
+        *mounting = (uint8_t)found;
+    return RB02_COMPASS_FIT_OK;
+}
+
+/* The mounting index of matrix m, or -1 */
+static int mount_index(const float m[3][3])
+{
+    for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS; idx++)
+    {
+        float t[3][3];
+        RB02_Compass_MountMatrix(idx, t);
+        bool same = true;
+        for (int r = 0; r < 3 && same; r++)
+            for (int c = 0; c < 3 && same; c++)
+                same = fabsf(t[r][c] - m[r][c]) < 0.5f;
+        if (same)
+            return idx;
+    }
+    return -1;
+}
+
+/* Circular spread (degrees) of heading - gyro over n samples, with the mounting
+ * m; level: the level calibration's heading. INFINITY if too few are usable. */
+static float gyro_spread(const RB02_CompassCal *cal, const float m[3][3], bool level, float tanDip, const float (*raw)[3],
+                         const float *pitch, const float *roll, const float *gyro, uint16_t n, unsigned minUsed)
+{
+    double sx = 0.0, sy = 0.0;
+    unsigned used = 0;
+    for (uint16_t i = 0; i < n; i++)
+    {
+        float h = level ? RB02_Compass_HeadingFromRawLevel(cal, m, 0.0f, pitch[i], roll[i], raw[i], tanDip)
+                        : RB02_Compass_HeadingFromRaw(cal, m, 0.0f, pitch[i], roll[i], raw[i]);
+        if (isnan(h) || isnan(gyro[i]))
+            continue;
+        double d = RB02_Compass_DiffDeg(h, gyro[i]) * RB02_COMPASS_DEG2RAD;
+        sx += cos(d);
+        sy += sin(d);
+        used++;
+    }
+    if (used < minUsed || used == 0)
+        return INFINITY;
+    double R = sqrt(sx * sx + sy * sy) / used;
+    if (R > 1.0)
+        R = 1.0;
+    return R > 0.0 ? (float)(sqrt(-2.0 * log(R)) / RB02_COMPASS_DEG2RAD) : INFINITY;
+}
+
+/* One swing point with the mounting m: the field with the tilt removed
+ * (forward, right, down), not normalised: an off centre shows as it is */
+static bool swing_level(const RB02_CompassCal *cal, const float m[3][3], const RB02_CompassSwingPoint *p, float e[3])
+{
+    if (!cal_usable(cal))
+        return false;
+    float c[3], b[3];
+    for (int k = 0; k < 3; k++)
+        c[k] = (p->raw[k] - cal->offset[k]) / cal->scale[k];
+    RB02_Compass_ToBody(m, c, b);
+    float th = p->pitch * RB02_COMPASS_DEG2RAD, ph = p->roll * RB02_COMPASS_DEG2RAD;
+    e[0] = b[0] * cosf(th) + b[1] * sinf(th) * sinf(ph) + b[2] * sinf(th) * cosf(ph);
+    e[1] = b[1] * cosf(ph) - b[2] * sinf(ph);
+    e[2] = -sinf(th) * b[0] + sinf(ph) * cosf(th) * b[1] + cosf(ph) * cosf(th) * b[2];
+    return true;
+}
+
+/* How well the mounting m reads the points: r's deviations, dip and errDeg,
+ * and *o the mean heading - point. false: a point is not usable */
+static bool swing_candidate(const RB02_CompassCal *cal, const float m[3][3], const RB02_CompassSwingPoint *points,
+                            RB02_CompassSwingResult *r, float *o, float *dipSpread)
+{
+    float d[RB02_COMPASS_SWING_POINTS], dip[RB02_COMPASS_SWING_POINTS];
+    double sx = 0.0, sy = 0.0, dipSum = 0.0;
+    unsigned n = 0;
+    for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+    {
+        if (!points[k].taken)
+            continue;
+        float e[3];
+        if (!swing_level(cal, m, &points[k], e))
+            return false;
+        float h = atan2f(-e[1], e[0]) * RB02_COMPASS_RAD2DEG;
+        dip[k] = atan2f(e[2], sqrtf(e[0] * e[0] + e[1] * e[1])) * RB02_COMPASS_RAD2DEG;
+        d[k] = RB02_Compass_DiffDeg(h, 90.0f * k);
+        sx += cos(d[k] * RB02_COMPASS_DEG2RAD);
+        sy += sin(d[k] * RB02_COMPASS_DEG2RAD);
+        dipSum += dip[k];
+        n++;
+    }
+    *o = (float)(atan2(sy, sx) / RB02_COMPASS_DEG2RAD);
+    r->dipDeg = (float)(dipSum / n);
+    r->errDeg = 0.0f;
+    *dipSpread = 0.0f;
+    for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+    {
+        r->deviation[k] = NAN;
+        if (!points[k].taken)
+            continue;
+        r->deviation[k] = RB02_Compass_DiffDeg(d[k], *o);
+        if (fabsf(r->deviation[k]) > r->errDeg)
+            r->errDeg = fabsf(r->deviation[k]);
+        if (fabsf(dip[k] - r->dipDeg) > *dipSpread)
+            *dipSpread = fabsf(dip[k] - r->dipDeg);
+    }
+    return true;
+}
+
+/* The horizontal centre of three or more level points, moved into the
+ * calibration's offset (through the mounting m). false: too few points, or the
+ * circle is not one (collinear) or too far off */
+static bool swing_centre(const RB02_CompassCal *cal, const float m[3][3], const RB02_CompassSwingPoint *points,
+                         RB02_CompassCal *out)
+{
+    *out = *cal;
+    for (int iter = 0; iter < 3; iter++)
+    {
+        /* x^2 + y^2 = 2 a x + 2 b y + c, least squares */
+        double A[3][3] = {{0}}, B[3] = {0};
+        unsigned n = 0;
+        for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+        {
+            float e[3];
+            if (!points[k].taken || !swing_level(out, m, &points[k], e))
+                continue;
+            double row[3] = {2.0 * e[0], 2.0 * e[1], 1.0}, rhs = (double)e[0] * e[0] + (double)e[1] * e[1];
+            for (int i = 0; i < 3; i++)
+            {
+                for (int j = 0; j < 3; j++)
+                    A[i][j] += row[i] * row[j];
+                B[i] += row[i] * rhs;
+            }
+            n++;
+        }
+        if (n < 3)
+            return false;
+        /* Cramer */
+        double det = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) -
+                     A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) +
+                     A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+        if (fabs(det) < 1e-9)
+            return false;
+        double a = (B[0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (B[1] * A[2][2] - A[1][2] * B[2]) +
+                    A[0][2] * (B[1] * A[2][1] - A[1][1] * B[2])) /
+                   det;
+        double b = (A[0][0] * (B[1] * A[2][2] - A[1][2] * B[2]) - B[0] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) +
+                    A[0][2] * (A[1][0] * B[2] - B[1] * A[2][0])) /
+                   det;
+        /* The level shift (a, b, 0) is, for these small tilts, the body's: back to the chip */
+        for (int k = 0; k < 3; k++)
+            out->offset[k] += (float)((m[0][k] * a + m[1][k] * b) * out->scale[k]);
+        if (fabs(a) < 1e-4 && fabs(b) < 1e-4)
+            break;
+    }
+    float moved = 0.0f;
+    for (int k = 0; k < 3; k++)
+    {
+        float dk = (out->offset[k] - cal->offset[k]) / cal->scale[k];
+        moved += dk * dk;
+    }
+    return sqrtf(moved) <= RB02_COMPASS_SWING_MAX_CENTRE;
+}
+
+/* The same physical mounting: Rz(skew) M within a few degrees */
+static bool same_mounting(uint8_t i1, float s1, uint8_t i2, float s2)
+{
+    float a[3][3], b[3][3];
+    RB02_Compass_MountMatrixSkew(i1, s1, a);
+    RB02_Compass_MountMatrixSkew(i2, s2, b);
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            if (fabsf(a[r][c] - b[r][c]) > 0.2f)
+                return false;
+    return true;
+}
+
+RB02_CompassFitResult RB02_Compass_Swing(const RB02_CompassCal *cal, const RB02_CompassSwingPoint *points,
+                                         float dipDeg, RB02_CompassSwingResult *out)
+{
+    RB02_CompassSwingResult none = {0};
+    none.skewDeg = NAN;
+    none.centreUt = NAN;
+    none.dipDeg = NAN;
+    none.errDeg = NAN;
+    for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+        none.deviation[k] = NAN;
+    if (out)
+        *out = none;
+    /* A quarter turn tells which way the heading turns: North and South alone do not */
+    bool quarter = false;
+    for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+        if (points[k].taken && points[(k + 1) % RB02_COMPASS_SWING_POINTS].taken)
+            quarter = true;
+    if (!quarter)
+        return RB02_COMPASS_FIT_SWING_FEW;
+    for (int k = 0; k + 1 < RB02_COMPASS_SWING_POINTS; k++)
+        if (points[k].taken && points[k + 1].taken &&
+            !(fabsf(RB02_Compass_DiffDeg(points[k + 1].gyro - points[k].gyro, 90.0f)) <
+              RB02_COMPASS_SWING_TURN_TOL_DEG))
+            return RB02_COMPASS_FIT_SWING_ORDER;
+    for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+        if (points[k].taken && (fabsf(points[k].pitch) > RB02_COMPASS_SWING_MAX_TILT_DEG ||
+                                fabsf(points[k].roll) > RB02_COMPASS_SWING_MAX_TILT_DEG))
+            return RB02_COMPASS_FIT_NOT_FLAT;
+    if (!cal_usable(cal))
+        return RB02_COMPASS_FIT_DEGENERATE;
+
+    static RB02_CompassSwingResult match[RB02_COMPASS_MOUNTINGS];
+    int matches = 0, best = -1;
+    RB02_CompassSwingResult closest = none;
+    float closestScore = INFINITY;
+    for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS; idx++)
+    {
+        RB02_CompassSwingResult r = none;
+        r.mounting = idx;
+        float skew = 0.0f, dipSpread = 0.0f;
+        /* The points are a little tilted: the skew found is used for the tilt, and found again */
+        for (int it = 0; it < 3; it++)
+        {
+            float m[3][3];
+            RB02_Compass_MountMatrixSkew(idx, skew, m);
+            /* The centre where these points put it, if they can: else the calibration's */
+            if (!swing_centre(cal, m, points, &r.cal))
+                r.cal = *cal;
+            float o;
+            if (!swing_candidate(&r.cal, m, points, &r, &o, &dipSpread))
+                return RB02_COMPASS_FIT_DEGENERATE;
+            skew = RB02_Compass_DiffDeg(skew + o, 0.0f); /* turned clockwise by o: heading - o reads them */
+        }
+        r.skewDeg = skew;
+        float o = skew;
+        float moved = 0.0f;
+        for (int k = 0; k < 3; k++)
+            moved += (r.cal.offset[k] - cal->offset[k]) * (r.cal.offset[k] - cal->offset[k]);
+        r.centreUt = sqrtf(moved);
+        bool sign = dipDeg == 0.0f || r.dipDeg * dipDeg > 0.0f;
+        /* Only the smallest skew of the four quarter turns names the mounting (both, near 45:
+         * the same one, as same_mounting() tells) */
+        bool named = fabsf(o) <= 50.0f;
+        float score = r.errDeg + dipSpread;
+        if (sign && named && score < closestScore)
+        {
+            closestScore = score;
+            closest = r;
+        }
+        if (!sign || !named || !(r.errDeg < RB02_COMPASS_SWING_MAX_ERR_DEG) ||
+            !(dipSpread < RB02_COMPASS_SWING_MAX_DIP_SPREAD_DEG))
+            continue;
+        match[matches] = r;
+        if (best < 0 || fabsf(r.skewDeg) < fabsf(match[best].skewDeg))
+            best = matches;
+        matches++;
+    }
+    if (best < 0)
+    {
+        if (out)
+            *out = closest;
+        return RB02_COMPASS_FIT_SWING_MISMATCH;
+    }
+    if (out)
+        *out = match[best];
+    /* Another that reads them is the same mounting (a skew of 45 either way), or it is not clear */
+    for (int i = 0; i < matches; i++)
+        if (!same_mounting(match[i].mounting, match[i].skewDeg, match[best].mounting, match[best].skewDeg))
+            return RB02_COMPASS_FIT_SWING_UNCLEAR;
+    return RB02_COMPASS_FIT_OK;
+}
+
+RB02_CompassFitResult RB02_Compass_LevelForward(const RB02_CompassCal *cal, uint8_t guess, const float (*raw)[3],
+                                                const float *pitch, const float *roll, const float *gyro, uint16_t n,
+                                                float tanDip, uint8_t *mounting, float *spreadDeg)
+{
+    if (spreadDeg)
+        *spreadDeg = NAN;
+    if (n < RB02_COMPASS_LEVEL_TILT_SAMPLES / 2)
+        return RB02_COMPASS_FIT_NO_TILT;
+    float g[3][3];
+    RB02_Compass_MountMatrix(guess, g);
+    float spread[4];
+    int index[4];
+    for (int q = 0; q < 4; q++)
+    {
+        /* Rz(90 q) * guess: the chip turned a quarter turn more about the vertical */
+        static const float cs[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+        float c = cs[q][0], s = cs[q][1];
+        float m[3][3];
+        for (int col = 0; col < 3; col++)
+        {
+            m[0][col] = c * g[0][col] - s * g[1][col];
+            m[1][col] = s * g[0][col] + c * g[1][col];
+            m[2][col] = g[2][col];
+        }
+        index[q] = mount_index(m);
+        spread[q] = index[q] < 0 ? INFINITY
+                                 : gyro_spread(cal, m, true, tanDip, raw, pitch, roll, gyro, n,
+                                               RB02_COMPASS_LEVEL_TILT_SAMPLES / 2);
+    }
+    int best = 0;
+    for (int q = 1; q < 4; q++)
+        if (spread[q] < spread[best])
+            best = q;
+    if (spreadDeg)
+        *spreadDeg = spread[best];
+    for (int q = 0; q < 4; q++)
+        if (q != best && !(spread[q] > 2.0f * spread[best]))
+            return RB02_COMPASS_FIT_NO_TILT;
+    if (!(spread[best] < RB02_COMPASS_LEVEL_TILT_MAX_SPREAD_DEG))
+        return RB02_COMPASS_FIT_NO_TILT;
+    if (mounting)
+        *mounting = (uint8_t)index[best];
+    return RB02_COMPASS_FIT_OK;
+}
+
+RB02_CompassFitResult RB02_CompassCollector_FitLevel(const RB02_CompassCollector *col, const float *headings,
+                                                     RB02_CompassCal *out, uint8_t *mounting, float *residualPct)
+{
+    if (residualPct)
+        *residualPct = NAN;
+    if (col->count < RB02_COMPASS_CAL_MIN_SAMPLES)
+        return RB02_COMPASS_FIT_TOO_FEW;
+    if (RB02_CompassCollector_CoveragePct(col) < 100)
+        return RB02_COMPASS_FIT_LOW_COVERAGE;
+    return RB02_Compass_FitLevel((const float(*)[3])col->samples, headings, col->count, out, mounting, residualPct);
 }
 
 const char *RB02_Compass_FitName(RB02_CompassFitResult r)
@@ -644,6 +1213,26 @@ const char *RB02_Compass_FitName(RB02_CompassFitResult r)
         return "IMPLAUSIBLE";
     case RB02_COMPASS_FIT_RESIDUAL_HIGH:
         return "RESIDUAL HIGH";
+    case RB02_COMPASS_FIT_STILL_X:
+        return "X AXIS NOT MOVING";
+    case RB02_COMPASS_FIT_STILL_Y:
+        return "Y AXIS NOT MOVING";
+    case RB02_COMPASS_FIT_STILL_Z:
+        return "Z AXIS NOT MOVING";
+    case RB02_COMPASS_FIT_NOT_FLAT:
+        return "NOT FLAT";
+    case RB02_COMPASS_FIT_NO_TURN:
+        return "TURN UNCLEAR";
+    case RB02_COMPASS_FIT_NO_TILT:
+        return "TILT UNCLEAR";
+    case RB02_COMPASS_FIT_SWING_FEW:
+        return "NEED 2 POINTS 90 APART";
+    case RB02_COMPASS_FIT_SWING_MISMATCH:
+        return "POINTS DISAGREE";
+    case RB02_COMPASS_FIT_SWING_UNCLEAR:
+        return "MOUNTING UNCLEAR";
+    case RB02_COMPASS_FIT_SWING_ORDER:
+        return "TURN RIGHT: N E S W";
     }
     return "?";
 }

@@ -38,3 +38,7 @@ int fake_mag_bus_transfers(void);
 int fake_mag_bus_write_count(void);
 const fake_mag_write_t *fake_mag_bus_write_log(int i);
 uint32_t fake_mag_bus_delay_total_ms(void);
+/* Called after each register write is stored: a test can make a device react,
+ * e.g. start a measurement. NULL (the default after a reset) for none. */
+typedef void (*fake_mag_write_hook_t)(uint8_t addr, uint8_t reg, uint8_t value);
+void fake_mag_bus_on_write(fake_mag_write_hook_t hook);

@@ -123,5 +123,10 @@ bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta);
 RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_HeadingInputs *in);
 const char *RB02_HeadingSource_ModeName(RB02_HeadingSourceMode mode);
 const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingReason reason);
+/* The INOP on the TRK screen: the chosen source cannot give a heading. TRK
+ * without a fix; MAG without a calibration, a chip or the master's compass.
+ * Not GPS TRACK SLOW (a fix, on the ground) nor MAG INVALID (a disturbed
+ * stretch, held 1 s): both show "---" and come back by themselves */
+bool RB02_HeadingSource_Inop(RB02_HeadingReason reason);
 
 #endif

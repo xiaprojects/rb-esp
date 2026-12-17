@@ -173,6 +173,20 @@ const char *RB02_HeadingSource_ModeName(RB02_HeadingSourceMode mode)
     return "?";
 }
 
+bool RB02_HeadingSource_Inop(RB02_HeadingReason reason)
+{
+    switch (reason)
+    {
+    case RB02_HDG_TRK_NO_FIX:
+    case RB02_HDG_MAG_NOT_CAL:
+    case RB02_HDG_MAG_NO_CHIP:
+    case RB02_HDG_MAG_NO_DATA:
+        return true;
+    default:
+        return false;
+    }
+}
+
 const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingReason reason)
 {
     switch (reason)

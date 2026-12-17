@@ -125,6 +125,29 @@ on it. `test/host/CMakeLists.txt` detects this and prints why, rather than faili
 If you see 7 suites instead of 8, that is the reason. CI pins a known traffic-capable config
 (safe there — the checkout is throwaway) and fails if any suite was skipped.
 
+## Screenshots (headless simulator)
+
+`simulator/` builds the real application and LVGL 8.4 for the host, one build dir per
+template, with ESP-IDF and the drivers faked, and writes PNGs. No ESP-IDF needed;
+`simulator/README.md` is the reference.
+
+```sh
+cmake -S simulator -B build/sim/gps28 -DRB_SIM_TEMPLATE=RB-02-TOUCH-30hz-GPS-2.8
+cmake --build build/sim/gps28 -j8
+./build/sim/gps28/rbsim -o shots simulator/examples/rb02-gps-tour.rbsim
+```
+
+It copies `main/` into the build dir with the template as `BuildMachine.h`, so the
+maintainer's `main/RB/BuildMachine.h` is untouched. `-DRB_SIM_WIDTH/HEIGHT` lays a
+build out on a panel that has no template yet. Its `sim_feed_usb_line()` and
+`sim_run_ms()` mirror `RB_Usb.c` and `main.c`'s `Driver_Loop()` by hand: change
+them together.
+
+`screenshots/<version>/` holds every screen of every template, made by
+`python3 simulator/screenshots.py generate`. After a UI change,
+`python3 simulator/screenshots.py check <version>` shows which screens changed
+(`screenshots/README.md`).
+
 ---
 
 ## Architecture

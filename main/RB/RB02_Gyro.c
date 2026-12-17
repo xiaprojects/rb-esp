@@ -180,7 +180,7 @@ static void RB02_Gyro_Inputs(RB02_HeadingInputs *in)
     in->gyroYaw = -AttitudeYaw;
 }
 
-void RB02_Gyro_Tick(RB02_Gyro *gyroStatus)
+bool RB02_Gyro_Tick(RB02_Gyro *gyroStatus)
 {
     static int16_t lastCOG = -2; // -1: showing "---"
     static const char *lastLabel = NULL;
@@ -203,7 +203,7 @@ void RB02_Gyro_Tick(RB02_Gyro *gyroStatus)
             lastCOG = -1;
             lv_label_set_text(gyroStatus->Screen_Track_TrackText, "---");
         }
-        return;
+        return RB02_HeadingSource_Inop(d.reason);
     }
     int16_t COG = d.heading;
     if (COG != lastCOG)
@@ -218,6 +218,7 @@ void RB02_Gyro_Tick(RB02_Gyro *gyroStatus)
         snprintf(buf, sizeof(buf), "%d°", COG);
         lv_label_set_text(gyroStatus->Screen_Track_TrackText, buf);
     }
+    return false;
 }
 
 void RB02_Gyro_Touch_Center(RB02_Gyro *gyroStatus)

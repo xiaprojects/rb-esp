@@ -2662,25 +2662,21 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
     // MAG / GPS TRACK / GYRO as the pilot chose (RB02_HeadingSource.c); the GPS
     // still aligns the gyro while GPS TRACK is shown
-    RB02_Gyro_Tick(&(singletonConfig()->ui.Gyro));
-#ifdef RB_ENABLE_GPS
-    if (Operative_GPS && OperativeWarningVisible == true)
+    // INOP follows the source shown, RB02_HeadingSource_Inop(): TRK without a fix,
+    // MAG not calibrated (or no chip); GYRO never
     {
-      lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
-      OperativeWarningVisible = false;
-    }
-    else
-    {
-      if (Operative_GPS == 0 && OperativeWarningVisible == false)
+      bool inop = RB02_Gyro_Tick(&(singletonConfig()->ui.Gyro));
+      if (!inop && OperativeWarningVisible == true)
+      {
+        lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
+        OperativeWarningVisible = false;
+      }
+      else if (inop && OperativeWarningVisible == false)
       {
         lv_obj_clear_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
         OperativeWarningVisible = true;
       }
-      else
-      {
-      }
     }
-#endif
     break;
 #endif
   case RB02_TAB_DEV:

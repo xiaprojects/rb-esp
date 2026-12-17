@@ -17,6 +17,7 @@ static int transfers;
 static fake_mag_write_t writeLog[FAKE_MAG_LOG];
 static int writes;
 static uint32_t delayTotal;
+static fake_mag_write_hook_t writeHook;
 
 static int find(uint8_t addr)
 {
@@ -32,6 +33,12 @@ void fake_mag_bus_reset(void)
     transfers = 0;
     writes = 0;
     delayTotal = 0;
+    writeHook = NULL;
+}
+
+void fake_mag_bus_on_write(fake_mag_write_hook_t hook)
+{
+    writeHook = hook;
 }
 
 void fake_mag_bus_add(uint8_t addr)
@@ -122,6 +129,8 @@ static int bus_write(void *ctx, uint8_t addr, uint8_t reg, const uint8_t *data, 
         if (writes < FAKE_MAG_LOG)
             writeLog[writes] = (fake_mag_write_t){addr, (uint8_t)(reg + k), data[k]};
         writes++;
+        if (writeHook)
+            writeHook(addr, (uint8_t)(reg + k), data[k]);
     }
     return RB_MAG_OK;
 }

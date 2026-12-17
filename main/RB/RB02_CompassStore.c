@@ -22,6 +22,7 @@
 #include "RB02_HeadingSource.h"
 #include "nvs.h"
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 #define RB02_COMPASS_NVS_NAMESPACE "storage"
@@ -32,7 +33,21 @@ void RB02_CompassStore_Defaults(RB02_CompassSettings *s)
     s->version = RB02_COMPASS_STORE_VERSION;
     s->mounting = RB02_COMPASS_MOUNTING_DEFAULT;
     s->calResidualPct = NAN;
+    s->dipDeg = RB02_COMPASS_DIP_DEFAULT_DEG;
 }
+
+/* The version 1 layout: RB02_CompassSettings up to variationEast */
+typedef struct
+{
+    uint8_t version;
+    uint8_t mounting;
+    uint16_t calSamples;
+    RB02_CompassCal cal;
+    float calResidualPct;
+    uint32_t calDate;
+    float headingOffset;
+    float variationEast;
+} RB02_CompassSettingsV1;
 
 static bool settings_sane(const RB02_CompassSettings *s)
 {
@@ -41,6 +56,12 @@ static bool settings_sane(const RB02_CompassSettings *s)
     if (isnan(s->headingOffset) || fabsf(s->headingOffset) > 360.0f)
         return false;
     if (isnan(s->variationEast) || fabsf(s->variationEast) > 180.0f)
+        return false;
+    if (isnan(s->dipDeg) || fabsf(s->dipDeg) > 89.0f || s->calLevel > 1)
+        return false;
+    if (isnan(s->mountSkewDeg) || fabsf(s->mountSkewDeg) > 50.0f)
+        return false;
+    if (s->filterPlus1 > RB02_COMPASS_FILTER_MAX + 1)
         return false;
     if (s->cal.valid)
     {
@@ -63,10 +84,39 @@ bool RB02_CompassStore_Load(RB02_CompassSettings *s)
     size_t len = sizeof(stored);
     esp_err_t err = nvs_get_blob(h, RB02_COMPASS_NVS_KEY, &stored, &len);
     nvs_close(h);
+    if (err == ESP_OK && len == sizeof(RB02_CompassSettingsV1) && stored.version == 1)
+    {
+        /* Saved by firmware before the level calibration: its fields, and the defaults */
+        RB02_CompassSettingsV1 v1;
+        memcpy(&v1, &stored, sizeof(v1));
+        RB02_CompassStore_Defaults(&stored);
+        stored.mounting = v1.mounting;
+        stored.calSamples = v1.calSamples;
+        stored.cal = v1.cal;
+        stored.calResidualPct = v1.calResidualPct;
+        stored.calDate = v1.calDate;
+        stored.headingOffset = v1.headingOffset;
+        stored.variationEast = v1.variationEast;
+        len = sizeof(stored);
+    }
+    if (err == ESP_OK && len == offsetof(RB02_CompassSettings, mountSkewDeg) && stored.version == 2)
+    {
+        /* Saved before the compass swing: everything but the skew */
+        stored.version = RB02_COMPASS_STORE_VERSION;
+        stored.mountSkewDeg = 0.0f;
+        len = sizeof(stored);
+    }
     if (err != ESP_OK || len != sizeof(stored) || !settings_sane(&stored))
         return false;
     *s = stored;
     return true;
+}
+
+uint8_t RB02_CompassStore_Filter(const RB02_CompassSettings *s)
+{
+    if (s->filterPlus1 == 0 || s->filterPlus1 > RB02_COMPASS_FILTER_MAX + 1)
+        return RB02_COMPASS_FILTER_DEFAULT;
+    return (uint8_t)(s->filterPlus1 - 1);
 }
 
 bool RB02_CompassStore_Save(const RB02_CompassSettings *s)
