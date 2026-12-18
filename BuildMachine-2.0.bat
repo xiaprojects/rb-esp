@@ -96,6 +96,10 @@ for %%P in (18 19 20) do (
   call :build TOUCH-30hz-LIGHT-2.1 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
   call :build TOUCH-30hz-LIGHT-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
 
+  rem Standalone compass: the TRK screen with MAG and GYRO, no GPS
+  call :build NONTOUCH-30hz-MAG-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
+  call :build TOUCH-30hz-MAG-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
+
   call :build NONTOUCH-30hz-GPS-2.8-AAT "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
   call :build NONTOUCH-30hz-GPS-2.8-ALD "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
   call :build NONTOUCH-30hz-GPS-2.8-GMT "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P

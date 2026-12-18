@@ -46,7 +46,7 @@ defines `JOINED_DISCORD` directly. Do not remove the guard, and do not edit it o
 ## Build (firmware)
 
 There is no single build. `main/RB/BuildMachine.h` selects the product, display and feature
-set, and 60 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
+set, and 62 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
 The Windows `BuildMachine*.bat` scripts loop over them; on Linux use `BuildMachine-2.0.sh`
 (what CI runs), which takes glob patterns to build a subset:
 
@@ -71,7 +71,7 @@ A bare `idf.py app` on a template misses both. The script still rewrites `BuildM
 Template names read `BuildMachine-Template-RB-<line>-<TOUCH|NONTOUCH>-30hz-<features>-<display>.h`,
 e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8 / 4.0. Feature tokens include
 `GPS`, `MAP`, `EMS`, `TRAFFIC`, `USB`, `BT`, `AAT`, `SPD`, `TRK`, `TRN`, `ALD`, `GMT`,
-`LIGHT`, and `*DIAG` / `DEBUG` for diagnostic builds.
+`LIGHT`, `MAG` (standalone compass, no GPS), and `*DIAG` / `DEBUG` for diagnostic builds.
 
 Pick a representative set when verifying a change, not just one — the `#ifdef` paths differ
 a lot. A change touching GPS parsing needs a `GPS` template; one touching the radar needs a

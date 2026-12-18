@@ -164,6 +164,10 @@ for P in $PIXEL_CLOCKS; do
   build TOUCH-30hz-LIGHT-2.1 "${T}RB-02-" "RB-02-" app "$P"
   build TOUCH-30hz-LIGHT-2.8 "${T}RB-02-" "RB-02-" app "$P"
 
+  # Standalone compass: the TRK screen with MAG and GYRO, no GPS
+  build NONTOUCH-30hz-MAG-2.8 "${T}RB-02-" "RB-02-" app "$P"
+  build TOUCH-30hz-MAG-2.8 "${T}RB-02-" "RB-02-" app "$P"
+
   build NONTOUCH-30hz-GPS-2.8-AAT "${T}RB-02-" "RB-02-" app "$P"
   build NONTOUCH-30hz-GPS-2.8-ALD "${T}RB-02-" "RB-02-" app "$P"
   build NONTOUCH-30hz-GPS-2.8-GMT "${T}RB-02-" "RB-02-" app "$P"

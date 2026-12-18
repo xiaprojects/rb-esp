@@ -123,6 +123,11 @@ target_include_directories(test_ems_parser PRIVATE sim)
 rb_add_test(test_ec11 "${RB_MAIN}/RB/RB02_NavCore.c")
 target_compile_definitions(test_ec11 PRIVATE RB_ENABLE_NavCore=1)
 
+# MS4525DO pitot: frame validation, power-on zero, counts -> km/h, on a scripted
+# sensor behind i2c_master_read_from_device(). Pure C, every BuildMachine.h.
+rb_add_test(test_ms4525do "${RB_MAIN}/MS4525DO/ms4525do_rb.c")
+target_include_directories(test_ms4525do PRIVATE "${RB_MAIN}/I2C_Driver")
+
 # RB-09 remote display: $RBATT / $RBAIR -> RB09_SlaveData -> the instrument
 # variables. RB_ENABLE_SLAVE_DEVICE is forced, so it builds on every BuildMachine.h.
 rb_add_test(test_slave "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c" sim/fixture_lines.c)

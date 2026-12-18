@@ -191,21 +191,10 @@ static esp_err_t touch_gt911_reset(esp_lcd_touch_handle_t tp)
 {
     assert(tp != NULL);
 
-#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
-    // LCD-4: CH32_Init() already reset the GT911 at power-up and Touch_Init() probed the address it latched.
-    // A second reset here was measured to move it from 0x5D to 0x14, after the probe: every read then failed.
-#else
-    gpio_set_direction(I2C_Touch_INT_IO, GPIO_MODE_OUTPUT);
-    gpio_set_level(I2C_Touch_INT_IO, false);
-    vTaskDelay(pdMS_TO_TICKS(150));
-
-    Set_EXIO(TCA9554_EXIO2,false);
-    vTaskDelay(pdMS_TO_TICKS(150));
-    Set_EXIO(TCA9554_EXIO2,true);
-    vTaskDelay(pdMS_TO_TICKS(50));
-    gpio_set_level(I2C_Touch_INT_IO, true);
-    gpio_set_direction(I2C_Touch_INT_IO, GPIO_MODE_INPUT);
-#endif
+    // No reset here, on any board: Touch_Init() resets the GT911 (2.8) or CH32_Init() did (LCD-4), then
+    // probes the address it latched. A second reset after the probe can move it from 0x5D to 0x14 (measured
+    // on the LCD-4), and every read then fails.
+    (void)tp;
                        
 
     return ESP_OK;
@@ -246,8 +235,8 @@ static esp_err_t touch_gt911_i2c_write(esp_lcd_touch_handle_t tp, uint16_t reg, 
 }
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 esp_lcd_touch_handle_t tp = NULL;
-#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
-// The GT911 address depends on INT at reset: CH32_Init() selects 0x5D, but accept 0x14 like the Waveshare examples
+// The GT911 address depends on INT when RST rises: low 0x5D, high 0x14. Both boards select 0x5D, and both
+// addresses are accepted, like the Waveshare examples
 static bool touch_gt911_probe(uint8_t address)
 {
     i2c_cmd_handle_t cmd = i2c_cmd_link_create();
@@ -258,20 +247,52 @@ static bool touch_gt911_probe(uint8_t address)
     i2c_cmd_link_delete(cmd);
     return ret == ESP_OK;
 }
+
+#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40
+/**
+ * 1.7.4 ESP32-S3-Touch-LCD-2.8C: TP_RST on the TCA9554 (EXIO2), TP_INT on GPIO16. The GT911 power-on
+ * sequence for 0x5D: INT low, RST low > 10 ms, RST high with INT still low > 5 ms, then INT released as
+ * an input and 50 ms before the first I2C access. The former sequence drove INT high after the reset
+ * and read at once, and never checked the address: the GT911 came up off 0x5D on some boots, and
+ * every touch read failed until the next power cycle.
+ */
+static void touch_gt911_hw_reset(void)
+{
+    gpio_reset_pin(I2C_Touch_INT_IO);
+    gpio_set_direction(I2C_Touch_INT_IO, GPIO_MODE_OUTPUT);
+    gpio_set_level(I2C_Touch_INT_IO, 0);
+    Set_EXIO(TCA9554_EXIO2, false);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    Set_EXIO(TCA9554_EXIO2, true);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    gpio_set_direction(I2C_Touch_INT_IO, GPIO_MODE_INPUT);
+    vTaskDelay(pdMS_TO_TICKS(60));
+}
 #endif
+
 void Touch_Init(void)
 {
     
 /********************* Touch *********************/
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
     esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
-    if (!touch_gt911_probe(ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS) && touch_gt911_probe(ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_ALT))
+#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40
+    touch_gt911_hw_reset();
+#endif
+    if (touch_gt911_probe(ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS))
+    {
+        ESP_LOGI(TAG, "GT911 at 0x%02X", (unsigned)tp_io_config.dev_addr);
+    }
+    else if (touch_gt911_probe(ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_ALT))
     {
         tp_io_config.dev_addr = ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_ALT;
+        ESP_LOGI(TAG, "GT911 at 0x%02X", (unsigned)tp_io_config.dev_addr);
     }
-    ESP_LOGI(TAG, "GT911 at 0x%02X", (unsigned)tp_io_config.dev_addr);
-#endif
+    else
+    {
+        ESP_LOGE(TAG, "GT911 answers at neither 0x%02X nor 0x%02X: touch unavailable",
+                 ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS, ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_ALT);
+    }
     ESP_LOGI(TAG, "Initialize touch IO (I2C)");
     /* Touch IO handle */
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c((esp_lcd_i2c_bus_handle_t)I2C_MASTER_NUM, &tp_io_config, &tp_io_handle));

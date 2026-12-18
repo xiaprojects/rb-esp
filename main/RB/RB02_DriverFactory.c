@@ -79,8 +79,8 @@ uint8_t DriverLoopMilliseconds = 40;
  * TODO We shall move the source code in C++ or into structuct-Obj pointers to make a dinamic function to manage the data
  */
 
-#ifdef RB_ENABLE_NavCore
-// ---- NavCore: Enable the Air Speed
+#ifdef RB_ENABLE_MS4525DO
+// ---- MS4525DO pitot: the Air Speed
 #include "ms4525do_rb.h"
 #endif
 
@@ -201,7 +201,8 @@ uint32_t SD_FreeSpaceMiB(void)
 
 
 void DriverFactory_Init(void) {
-#ifdef RB_ENABLE_NavCore
+#ifdef RB_ENABLE_MS4525DO
+    // Optional on the external bus: probed once, the speed screen asks MS4525DO_Present()
     MS4525DO_Init();
 #endif
 #ifdef RB_ENABLE_QMI8658
@@ -235,6 +236,11 @@ void Driver_Attitude_Loop(void) {
 #ifdef RB_ENABLE_MAG
         // After the IMU: the tilt compensation uses this loop's pitch and roll
         RB02_CompassService_Loop();
+#endif
+#ifdef RB_ENABLE_MS4525DO
+        // 20 Hz here, not in the LVGL tick: a bus timeout never stalls the UI.
+        // rho = 1.225 (ISA sea level): the needle reads IAS, as a mechanical one
+        MS4525DO_Loop(1.225f);
 #endif
 #endif
     // TODO Move the Matrix management into a dedicated function (written in DriverAttitude.c)

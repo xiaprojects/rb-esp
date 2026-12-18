@@ -219,10 +219,8 @@ typedef struct
     lv_obj_t *SettingStatus2;
 
 #ifdef RB_ENABLE_SPD
-    lv_obj_t *labelGPSSpeed;
-#ifdef RB_ENABLE_IAS
-    lv_obj_t *labelIASSpeed;
-#endif
+    lv_obj_t *labelGPSSpeed; // below the needle's, hidden unless air speed and GPS are both there
+    lv_obj_t *labelIASSpeed; // the needle's speed: air speed, or GPS speed without one
 #endif
     lv_obj_t *SettingStatus4UART;
     uint8_t SettingStatus4UARTIsFault;

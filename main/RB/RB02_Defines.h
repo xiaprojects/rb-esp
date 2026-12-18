@@ -241,3 +241,10 @@
 //#undef RB_ENABLE_QMI8658
 #endif
 
+// 1.7.4 MS4525DO pitot (differential pressure, I2C 0x28, main/MS4525DO/): probed at boot on every build
+// with the speed screen. Found, the needle shows air speed and $RBAIR carries it; not found, GPS speed
+// as before. NavCore always has it. An RB-09 reads no local sensor.
+#if (defined(RB_ENABLE_SPD) || defined(RB_ENABLE_NavCore)) && !defined(RB_ENABLE_SLAVE_DEVICE)
+#define RB_ENABLE_MS4525DO 1
+#endif
+

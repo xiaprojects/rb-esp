@@ -1204,6 +1204,193 @@ static void test_swing_refuses_what_it_cannot_use(void)
     TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_DEGENERATE, RB02_Compass_Swing(&none, pts, DIP_DEG, &r));
 }
 
+/* The aircraft turned once on its wheels, pitch nose up, 20 Hz, 4 deg/s, on an
+ * apron sloping a degree */
+static void aircraft_turn(RB02_CompassCollector *col, const RB02_CompassCal *truth, const float m[3][3], double pitch,
+                          double gyroOrigin, bool turnRight)
+{
+    RB02_CompassCollector_StartLevel(col, collectorBuf, RB02_COMPASS_CAL_MAX_SAMPLES);
+    for (int i = 0; i <= 1800; i++)
+    {
+        double h = (turnRight ? 0.2 : -0.2) * i;
+        double p = pitch + cos(h * DEG2RAD), r = sin(h * DEG2RAD);
+        float body[3], chip[3], raw[3];
+        body_field(h, p, r, body);
+        chip_from_body(m, body, chip);
+        raw_from_chip(truth, chip, raw);
+        for (int k = 0; k < 3; k++)
+            raw[k] += (float)(0.5 * gauss());
+        float gyro = RB02_Compass_NormalizeDeg((float)(h + gyroOrigin + 0.005 * i)); /* drifting */
+        if (RB02_CompassCollector_Add(col, raw, gyro, (float)r, true))
+            levelHeadings[col->count - 1] = gyro;
+    }
+}
+
+/* The by-hand calibration before the installation: no aircraft in it */
+static RB02_CompassCal before_installation(const RB02_CompassCal *installed)
+{
+    RB02_CompassCal c = *installed;
+    c.offset[0] -= 14.0f;
+    c.offset[1] += 11.0f;
+    c.offset[2] -= 16.0f;
+    return c;
+}
+
+/* Nosewheel and tailwheel, every mounting, left and right turns: calibrated on
+ * the ground, checked level and banked in flight */
+static void test_aircraft_turn_nosewheel_and_tailwheel(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    RB02_CompassCal bench = before_installation(&truth);
+    static const double groundPitch[3] = {0.0, 8.0, 14.0};
+    for (int g = 0; g < 3; g++)
+    {
+        float worstLevel = 0.0f, worstBank = 0.0f, worstBefore = 0.0f;
+        for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS; idx++)
+        {
+            float m[3][3];
+            RB02_Compass_MountMatrixSkew(idx, 12.0f, m);
+            RB02_CompassCollector col;
+            aircraft_turn(&col, &truth, m, groundPitch[g], 40.0 + idx, idx % 2 == 0);
+            TEST_ASSERT_TRUE(RB02_CompassCollector_Ready(&col));
+            RB02_CompassCal fit;
+            float residual;
+            TEST_ASSERT_EQUAL_INT_MESSAGE(RB02_COMPASS_FIT_OK,
+                                          RB02_CompassCollector_FitTurn(&col, &bench, levelHeadings, DIP_DEG,
+                                                                        idx >= RB02_COMPASS_ROTATIONS, &fit, &residual),
+                                          RB02_Compass_MountName(idx));
+            worstLevel = fmaxf(worstLevel, worst_heading_error(&fit, &truth, m, 0.0f));
+            worstBank = fmaxf(worstBank, worst_heading_error(&fit, &truth, m, 30.0f));
+            worstBefore = fmaxf(worstBefore, worst_heading_error(&bench, &truth, m, 0.0f));
+        }
+        if (verbose())
+            printf("aircraft turn, %.0f nose up: worst level %.2f, 30 deg bank %.2f; not calibrated %.0f\n",
+                   groundPitch[g], worstLevel, worstBank, worstBefore);
+        TEST_ASSERT_TRUE(worstLevel < 3.0f);
+        TEST_ASSERT_TRUE(worstBank < 4.0f);
+        TEST_ASSERT_TRUE(worstBefore > 20.0f);
+    }
+}
+
+/* What a wrong Dip costs in level flight: next to nothing on a nosewheel, degrees on a tailwheel */
+static void test_aircraft_turn_dip_error(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    RB02_CompassCal bench = before_installation(&truth);
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    float worst[2];
+    for (int g = 0; g < 2; g++)
+    {
+        RB02_CompassCollector col;
+        aircraft_turn(&col, &truth, m, g == 0 ? 0.0 : 13.0, 0.0, true);
+        RB02_CompassCal fit;
+        TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK, RB02_CompassCollector_FitTurn(&col, &bench, levelHeadings,
+                                                                                 DIP_DEG + 4.0f, false, &fit, NULL));
+        worst[g] = 0.0f;
+        for (int h = 0; h < 360; h += 5)
+        {
+            float body[3], chip[3], raw[3];
+            body_field(h, 0, 0, body);
+            chip_from_body(m, body, chip);
+            raw_from_chip(&truth, chip, raw);
+            float got = RB02_Compass_HeadingFromRaw(&fit, m, 0, 0, 0, raw);
+            worst[g] = fmaxf(worst[g], fabsf(RB02_Compass_DiffDeg(got, (float)h)));
+        }
+    }
+    if (verbose())
+        printf("aircraft turn, dip 4 deg wrong, level flight: nosewheel %.2f, tailwheel %.2f\n", worst[0], worst[1]);
+    TEST_ASSERT_TRUE(worst[0] < 2.0f);
+    TEST_ASSERT_TRUE(worst[1] < 8.0f);
+    TEST_ASSERT_TRUE(worst[1] > worst[0]);
+}
+
+/* The whole ground procedure on a tailwheel: turn, then the swing nose up */
+static void test_aircraft_turn_then_swing_on_a_tailwheel(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    RB02_CompassCal bench = before_installation(&truth);
+    float worst = 0.0f;
+    for (uint8_t idx = 0; idx < RB02_COMPASS_MOUNTINGS; idx++)
+    {
+        float m[3][3];
+        RB02_Compass_MountMatrixSkew(idx, -20.0f, m);
+        RB02_CompassCollector col;
+        aircraft_turn(&col, &truth, m, 13.0, 0.0, true);
+        RB02_CompassCal fit;
+        TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_OK,
+                              RB02_CompassCollector_FitTurn(&col, &bench, levelHeadings, DIP_DEG,
+                                                            idx >= RB02_COMPASS_ROTATIONS, &fit, NULL));
+        RB02_CompassSwingPoint pts[RB02_COMPASS_SWING_POINTS];
+        for (int k = 0; k < RB02_COMPASS_SWING_POINTS; k++)
+        {
+            float body[3], chip[3];
+            body_field(90.0 * k, 13.0, 1.0, body);
+            chip_from_body(m, body, chip);
+            raw_from_chip(&truth, chip, pts[k].raw);
+            pts[k].pitch = 13.0f;
+            pts[k].roll = 1.0f;
+            pts[k].gyro = RB02_Compass_NormalizeDeg(200.0f + 91.0f * k);
+            pts[k].taken = true;
+        }
+        RB02_CompassSwingResult r;
+        TEST_ASSERT_EQUAL_INT_MESSAGE(RB02_COMPASS_FIT_OK, RB02_Compass_Swing(&fit, pts, DIP_DEG, &r),
+                                      RB02_Compass_MountName(idx));
+        TEST_ASSERT_EQUAL_UINT8(idx, r.mounting);
+        float mr[3][3];
+        RB02_Compass_MountMatrixSkew(r.mounting, r.skewDeg, mr);
+        for (int h = 0; h < 360; h += 15)
+        {
+            float body[3], chip[3], raw[3];
+            body_field(h, 0, 0, body); /* tail up, in flight */
+            chip_from_body(m, body, chip);
+            raw_from_chip(&truth, chip, raw);
+            float got = RB02_Compass_HeadingFromRaw(&r.cal, mr, 0, 0, 0, raw);
+            worst = fmaxf(worst, fabsf(RB02_Compass_DiffDeg(got, (float)h)));
+        }
+    }
+    if (verbose())
+        printf("tailwheel, turn and swing 13 nose up: worst in level flight %.2f deg\n", worst);
+    TEST_ASSERT_TRUE(worst < 3.0f);
+}
+
+static void test_aircraft_turn_refuses_what_it_cannot_use(void)
+{
+    RB02_CompassCal truth = truth_cal();
+    RB02_CompassCal bench = before_installation(&truth);
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    RB02_CompassCollector col;
+    RB02_CompassCal fit;
+    float residual;
+
+    /* The attitudes: a tailwheel stands nose up, nothing stands banked */
+    TEST_ASSERT_TRUE(RB02_Compass_GroundAttitudeOk(14.0f, 2.0f));
+    TEST_ASSERT_FALSE(RB02_Compass_GroundAttitudeOk(25.0f, 0.0f));
+    TEST_ASSERT_FALSE(RB02_Compass_GroundAttitudeOk(-12.0f, 0.0f));
+    TEST_ASSERT_FALSE(RB02_Compass_GroundAttitudeOk(0.0f, 12.0f));
+
+    aircraft_turn(&col, &truth, m, 13.0, 0.0, true);
+    /* No 3D calibration */
+    RB02_CompassCal none = {0};
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_DEGENERATE,
+                          RB02_CompassCollector_FitTurn(&col, &none, levelHeadings, DIP_DEG, false, &fit, &residual));
+    /* A Dip from another part of the world */
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_TURN_FIELD,
+                          RB02_CompassCollector_FitTurn(&col, &bench, levelHeadings, 25.0f, false, &fit, &residual));
+    /* Half a turn */
+    uint32_t bins = col.bins;
+    col.bins &= 0x3F;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_LOW_COVERAGE,
+                          RB02_CompassCollector_FitTurn(&col, &bench, levelHeadings, DIP_DEG, false, &fit, &residual));
+    col.bins = bins;
+    /* Past a steel hangar door for a third of it */
+    for (uint16_t i = 0; i < col.count / 3; i++)
+        collectorBuf[i][0] += 12.0f;
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_FIT_RESIDUAL_HIGH,
+                          RB02_CompassCollector_FitTurn(&col, &bench, levelHeadings, DIP_DEG, false, &fit, &residual));
+}
+
 static void test_collector_refuses_ground_and_needs_both_turns(void)
 {
     RB02_CompassCal truth = truth_cal();
@@ -1643,6 +1830,38 @@ static void test_heading_source_centre_tap_cycles(void)
     RB02_HeadingSource_Init(&s, false, RB02_HDG_SRC_UNSET, false);
     TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_GYR, RB02_HeadingSource_Cycle(&s, &in));
     TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_TRK, RB02_HeadingSource_Cycle(&s, &in));
+}
+
+static void test_heading_source_without_gps(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    RB02_HeadingSource s;
+    /* Nothing stored and no calibration: MAG, not a GPS TRACK that never comes */
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_UNSET, false);
+    RB02_HeadingSource_WithoutGps(&s);
+    in.gpsValid = false;
+    in.magCalibrated = false;
+    TEST_ASSERT_EQUAL_STRING("MAG NOT CAL", RB02_HeadingSource_Update(&s, &in).label);
+    in.magCalibrated = true;
+    RB02_HeadingDisplay mag = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_TRUE(mag.valid);
+    /* MAG -> GYR, with no jump, -> MAG */
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_GYR, RB02_HeadingSource_Cycle(&s, &in));
+    TEST_ASSERT_EQUAL_INT16(mag.heading, RB02_HeadingSource_Update(&s, &in).heading);
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_MAG, RB02_HeadingSource_Cycle(&s, &in));
+    /* TRK stored by a build with GPS */
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_TRK, true);
+    RB02_HeadingSource_WithoutGps(&s);
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_MAG, s.mode);
+    /* GYR stored is kept */
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_GYR, true);
+    RB02_HeadingSource_WithoutGps(&s);
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_GYR, s.mode);
+    /* No MAG either: only the gyro */
+    RB02_HeadingSource_Init(&s, false, RB02_HDG_SRC_UNSET, false);
+    RB02_HeadingSource_WithoutGps(&s);
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_GYR, s.mode);
+    TEST_ASSERT_EQUAL_INT(RB02_HDG_SRC_GYR, RB02_HeadingSource_Cycle(&s, &in));
 }
 
 static void expect_display(RB02_HeadingSource *s, const RB02_HeadingInputs *in, bool valid, int heading,
@@ -2673,6 +2892,10 @@ int main(void)
     RUN_TEST(test_swing_finds_every_mounting_and_the_offset);
     RUN_TEST(test_swing_finds_a_turned_chip_and_the_centre);
     RUN_TEST(test_swing_refuses_what_it_cannot_use);
+    RUN_TEST(test_aircraft_turn_nosewheel_and_tailwheel);
+    RUN_TEST(test_aircraft_turn_dip_error);
+    RUN_TEST(test_aircraft_turn_then_swing_on_a_tailwheel);
+    RUN_TEST(test_aircraft_turn_refuses_what_it_cannot_use);
     RUN_TEST(test_collector_names_a_dead_axis_bench_hmc5883l);
     RUN_TEST(test_collector_still_axis_limit_against_simulated_turns);
     /* gate */
@@ -2686,6 +2909,7 @@ int main(void)
     /* TRK screen */
     RUN_TEST(test_heading_source_default_and_restore);
     RUN_TEST(test_heading_source_centre_tap_cycles);
+    RUN_TEST(test_heading_source_without_gps);
     RUN_TEST(test_heading_source_shows_dashes_and_the_reason);
     RUN_TEST(test_heading_source_entering_gyro_does_not_jump);
     RUN_TEST(test_heading_source_gyro_continues_from_mag_when_trk_had_nothing);

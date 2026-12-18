@@ -140,7 +140,7 @@ static void preset_fields(float v)
 static uint8_t master_sends_air(int32_t pressurePa, float qnhHpa, int32_t variometer)
 {
     char buf[180];
-    RB09_Slave_FormatAir(buf, sizeof(buf), pressurePa, qnhHpa, variometer);
+    RB09_Slave_FormatAir(buf, sizeof(buf), pressurePa, qnhHpa, variometer, -1);
     char line[200];
     snprintf(line, sizeof(line), "%s*%02X", buf, nmeaChecksum(buf));
     return parse(line);
@@ -651,7 +651,7 @@ void test_rbair_extra_fields_are_ignored(void)
 void test_rbair_as_the_rb02_sender_writes_it(void)
 {
     char buf[180];
-    int n = RB09_Slave_FormatAir(buf, sizeof(buf), 101325, 1013.0f, 833);
+    int n = RB09_Slave_FormatAir(buf, sizeof(buf), 101325, 1013.0f, 833, -1);
     TEST_ASSERT_EQUAL_STRING("$RBAIR,29.9212,29.91386,,500,,,", buf);
     TEST_ASSERT_EQUAL_INT(strlen(buf), n);
 
@@ -662,6 +662,24 @@ void test_rbair_as_the_rb02_sender_writes_it(void)
     TEST_ASSERT_EQUAL_HEX8(RB02_AIR_FIELDS, slave->airPresent);
     /* no air speed: the slave's speed screen is INOP, not 0 km/h */
     TEST_ASSERT_EQUAL_UINT8(0, RB09_Slave_AirspeedKmh10(slave, NULL));
+}
+
+/* 1.7.4 With an MS4525DO pitot the master fills the air speed field: the RB-09
+ * needle shows it, km/h * 10 as the speed tick wants it */
+void test_rbair_carries_the_pitot_air_speed(void)
+{
+    char buf[180];
+    int n = RB09_Slave_FormatAir(buf, sizeof(buf), 101325, 1013.0f, 833, 1852);
+    TEST_ASSERT_EQUAL_STRING("$RBAIR,29.9212,29.91386,,500,185.2,,", buf);
+    TEST_ASSERT_EQUAL_INT(strlen(buf), n);
+
+    char line[200];
+    snprintf(line, sizeof(line), "%s*%02X", buf, nmeaChecksum(buf));
+    TEST_ASSERT_EQUAL_UINT8(1, parse(line));
+    TEST_ASSERT_EQUAL_HEX8(RB02_AIR_FIELDS | (1 << RB09_RBAIR_IAS), slave->airPresent);
+    int kmh10 = 0;
+    TEST_ASSERT_EQUAL_UINT8(1, RB09_Slave_AirspeedKmh10(slave, &kmh10));
+    TEST_ASSERT_INT_WITHIN(10, 1852, kmh10);
 }
 
 /* ---- what the master sends on each tick -------------------------------------- */
@@ -1495,6 +1513,7 @@ int main(void)
     RUN_TEST(test_rbair_field_ranges);
     RUN_TEST(test_rbair_extra_fields_are_ignored);
     RUN_TEST(test_rbair_as_the_rb02_sender_writes_it);
+    RUN_TEST(test_rbair_carries_the_pitot_air_speed);
     RUN_TEST(test_master_sends_rbatt_at_10hz_and_rbair_at_2hz);
     RUN_TEST(test_master_rbair_gap_is_half_a_second);
     RUN_TEST(test_master_attitude_inop_sends_no_rbatt);

@@ -96,7 +96,7 @@ void DidYouJoinedDiscord()
 #endif
 
 // 1.1.27
-#ifdef RB_ENABLE_GPS
+#if defined(RB_ENABLE_GPS) || defined(RB_ENABLE_TRK)
 #include "RB02_Gyro.h"
 #endif
 
@@ -169,6 +169,9 @@ void DidYouJoinedDiscord()
 
 #ifdef RB_ENABLE_NavCore
 #include "RB02_NavCore.h"
+#endif
+#ifdef RB_ENABLE_MS4525DO
+#include "ms4525do_rb.h"
 #endif
 
 
@@ -306,6 +309,9 @@ lv_obj_t *SettingLabelFilter = NULL;
 lv_obj_t *SettingsEngineTimeLabel = NULL;
 lv_obj_t *SettingLabelFilterOutput = NULL;
 lv_obj_t *SettingLabelFilterGyro = NULL;
+#if defined(RB_ENABLE_SPD) && defined(RB_ENABLE_MS4525DO)
+static lv_obj_t *SettingLabelFilterAirspeed = NULL;
+#endif
 lv_obj_t *SettingLabelDriverLoopMilliseconds = NULL;
 
 lv_obj_t *SettingAttitudeCompensation = NULL;
@@ -350,6 +356,10 @@ lv_obj_t *Screen_TurnSlip_Obj_Ball = NULL;
 lv_obj_t *Screen_TurnSlip_Obj_Label = NULL;
 lv_obj_t *Screen_TurnSlip_Obj_Turn = NULL;
 lv_obj_t *Screen_Speed_SpeedTick = NULL;
+#ifdef RB_ENABLE_SPD
+static lv_obj_t *Screen_Speed_Title = NULL;    // AIR SPEED / GPS SPEED, whichever the needle shows
+static lv_obj_t *Screen_Speed_GPSTitle = NULL; // caption of the GPS speed under the air speed
+#endif
 
 lv_obj_t *Screen_GMeter_Ball = NULL;
 lv_obj_t *Screen_GMeter_BallMax = NULL;
@@ -1530,6 +1540,11 @@ void nvsRestoreSettings()
     intBuffer = 5;
     nvs_get_u8(my_handle, "filterOut", &intBuffer);
     FilterMoltiplierOutput = intBuffer;
+#ifdef RB_ENABLE_MS4525DO
+    intBuffer = MS4525_FILTER_DEFAULT;
+    nvs_get_u8(my_handle, "filterIAS", &intBuffer);
+    MS4525DO_SetFilter(intBuffer);
+#endif
 
     nvs_get_u8(my_handle, "loopms", &DriverLoopMilliseconds);
     if (DriverLoopMilliseconds < 1)
@@ -1683,6 +1698,9 @@ void nvsStoreFilters()
     // 1.1.23
     intBuffer = FilterMoltiplierOutput;
     nvs_set_u8(my_handle, "filterOut", intBuffer);
+#ifdef RB_ENABLE_MS4525DO
+    nvs_set_u8(my_handle, "filterIAS", MS4525DO_Filter());
+#endif
     nvs_close(my_handle);
   }
 }
@@ -1904,41 +1922,82 @@ int32_t bmp280Temperature = 0;
 int32_t Altimeter = 0;
 int32_t Variometer = 0;
 #ifdef RB_ENABLE_SPD
-void update_Speed_lvgl_tick(lv_timer_t *t)
+/**
+ * 1.7.4 The air speed in km/h * 10: the master's from $RBAIR on an RB-09, the
+ * MS4525DO pitot elsewhere, read and filtered by MS4525DO_Loop() in the driver
+ * task. Returns 0 when there is none now: not fitted, lost or still zeroing.
+ */
+static uint8_t rb_speed_airspeed(int *kmh10)
+{
+#if defined(RB_ENABLE_SLAVE_DEVICE)
+  return RB09_Slave_AirspeedKmh10(&singletonConfig()->slaveData, kmh10);
+#elif defined(RB_ENABLE_MS4525DO)
+  return MS4525DO_FreshAirspeedKmh10(kmh10);
+#else
+  return 0;
+#endif
+}
+
+/**
+ * 1.7.4 What the speed screen shows, decided on every tick:
+ *  - air speed and GPS: air speed on the needle, GPS speed below it
+ *  - air speed only: the GPS speed and its caption are hidden
+ *  - no air speed: GPS speed on the needle, titled so
+ * Returns 0 for the INOP: neither the air speed nor the GPS is available.
+ */
+uint8_t update_Speed_lvgl_tick(lv_timer_t *t)
 {
   static int lastSpeed = -1;
+  static int lastGPSSpeed = -1;
+  static int8_t lastAirspeed = -1;
+  static int8_t lastGPSBelow = -1;
   int speed = 0;
+  int gpsSpeed = 0;
 
-
-
-  // First we go for GPS
 #ifdef RB_ENABLE_GPS
-  speed = singletonConfig()->NMEA_DATA.speed * 10;
+  gpsSpeed = singletonConfig()->NMEA_DATA.speed * 10;
 #endif
-
-// We are using the NavCore define because it is already "protected by IAS"
-#if defined(RB_ENABLE_NavCore)
-  // Airspeed from MS4525DO (dP) instead of GPS speed
-  // rho = 1.225 by default (ISA sea level). You can later compute rho from pressure/temp.
-  if (MS4525DO_Update(1.225f) == ESP_OK)
+  uint8_t airspeed = rb_speed_airspeed(&speed);
+  uint8_t gpsBelow = airspeed && Operative_GPS;
+  if (airspeed == 0)
   {
-    int iASSpeed = MS4525DO_AirspeedKmh10(); // km/h * 10
-    speed = (lastSpeed * 5 + iASSpeed) / 6; 
+    speed = gpsSpeed;
   }
-  else
-  {
-    // Raise INOP
-    // TODO
-  }
-#else
 
-#endif
-#if defined(RB_ENABLE_SLAVE_DEVICE)
-  // RB-09: the master's air speed from $RBAIR. Without one the needle reads 0
-  // under the INOP, never ground speed under "AIR SPEED".
-  speed = 0;
-  RB09_Slave_AirspeedKmh10(&singletonConfig()->slaveData, &speed);
-#endif
+  if (airspeed != lastAirspeed)
+  {
+    lastAirspeed = airspeed;
+    if (isKmh == 1)
+    {
+      lv_label_set_text(Screen_Speed_Title, airspeed ? "AIR SPEED KMH" : "GPS SPEED KMH");
+    }
+    else
+    {
+      lv_label_set_text(Screen_Speed_Title, airspeed ? "AIR SPEED KT" : "GPS SPEED KT");
+    }
+  }
+  if (gpsBelow != lastGPSBelow)
+  {
+    lastGPSBelow = gpsBelow;
+    if (gpsBelow)
+    {
+      lv_obj_clear_flag(Screen_Speed_GPSTitle, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_clear_flag(singletonConfig()->ui.labelGPSSpeed, LV_OBJ_FLAG_HIDDEN);
+    }
+    else
+    {
+      lv_obj_add_flag(Screen_Speed_GPSTitle, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_add_flag(singletonConfig()->ui.labelGPSSpeed, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  // On its own: the GPS speed moves while the air speed does not
+  if (gpsSpeed != lastGPSSpeed)
+  {
+    lastGPSSpeed = gpsSpeed;
+    char buf[15];
+    snprintf(buf, sizeof(buf), "%.0f", gpsSpeed / 10.0 / (isKmh == 1 ? 1.0 : 1.852));
+    lv_label_set_text(singletonConfig()->ui.labelGPSSpeed, buf);
+  }
 
   if (speed != lastSpeed)
   {
@@ -1971,18 +2030,10 @@ void update_Speed_lvgl_tick(lv_timer_t *t)
     lv_img_set_angle(Screen_Speed_SpeedTick, speedAngle + 900);
 
     char buf[15];
-    float fspeed = 0;
-#ifdef RB_ENABLE_GPS
-    fspeed = singletonConfig()->NMEA_DATA.speed;
-#endif
-    snprintf(buf, sizeof(buf), "%.0f", fspeed / isKt); // KT
-    lv_label_set_text(singletonConfig()->ui.labelGPSSpeed, buf);
-
-#if defined(RB_ENABLE_IAS)
     snprintf(buf, sizeof(buf), "%.0f", (float)speed / 10 / isKt); // KT
     lv_label_set_text(singletonConfig()->ui.labelIASSpeed, buf);
-#endif
   }
+  return airspeed || Operative_GPS;
 }
 #endif
 
@@ -2578,12 +2629,8 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #ifdef RB_ENABLE_GPS
     RB02_GPS_CheckTimeout();
 #endif
-    update_Speed_lvgl_tick(t);
-    uint8_t operativeSpeed = Operative_GPS;
-#ifdef RB_ENABLE_SLAVE_DEVICE
-    // RB-09: the needle is the master's air speed, not the GPS
-    operativeSpeed = RB09_Slave_AirspeedKmh10(&singletonConfig()->slaveData, NULL);
-#endif
+    // 1.7.4 INOP only without both the air speed and the GPS
+    uint8_t operativeSpeed = update_Speed_lvgl_tick(t);
     if (operativeSpeed && OperativeWarningVisible == true)
     {
       lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
@@ -2987,7 +3034,13 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
         // operative so the slave's INOP follows this one
         if (nmeaOutputSend & RB09_MASTER_SEND_RBAIR)
         {
-          RB09_Slave_FormatAir(buf, sizeof(buf), bmp280Pressure, QNH, Variometer);
+          // 1.7.4 With an MS4525DO pitot its air speed too, -1 is none
+          int iasKmh10 = -1;
+#ifdef RB_ENABLE_MS4525DO
+          if (MS4525DO_FreshAirspeedKmh10(&iasKmh10) == 0)
+            iasKmh10 = -1;
+#endif
+          RB09_Slave_FormatAir(buf, sizeof(buf), bmp280Pressure, QNH, Variometer, iasKmh10);
           printf("%s*%02X\n", buf, nmeaChecksum(buf));
         }
         }
@@ -3129,6 +3182,53 @@ void lv_gmeter_reset_msgbox(void)
   lv_obj_add_event_cb(mbox1, mbox1_event_cb, LV_EVENT_ALL, mbox1);
   lv_obj_center(mbox1);
 }
+
+#if defined(RB_ENABLE_SPD) && defined(RB_ENABLE_MS4525DO)
+static void mbox1_airspeed_zero_cb(lv_event_t *e)
+{
+  lv_event_code_t code = lv_event_get_code(e);
+  lv_obj_t *msgbox = lv_event_get_current_target(e);
+
+  if (code == LV_EVENT_VALUE_CHANGED)
+  {
+    const char *txt = lv_msgbox_get_active_btn_text(msgbox);
+    if (txt)
+    {
+      if (strcmp("ZERO", txt) == 0)
+      {
+        // Taken in the driver task over the next second; refused above 150 Pa (57 km/h)
+        MS4525DO_ZeroRequest();
+      }
+      lv_msgbox_close(msgbox);
+    }
+  }
+
+  if (code == LV_EVENT_DELETE)
+  {
+    mbox1 = NULL;
+  }
+}
+
+// 1.7.4 Pitot zero: the power-on zero is taken cold, and the MS4525DO offset drifts a few Pa while it
+// warms up, which reads a few knots at rest
+void lv_airspeed_zero_msgbox(void)
+{
+  if (mbox1 != NULL)
+    return;
+  static const char *btns[] = {"ZERO", "CANCEL", ""};
+
+  // The zero in use and what is left after it: near 0 Pa at rest when the zero is good
+  char buf[160];
+  snprintf(buf, sizeof(buf), "Zero the air speed?\nOnly at rest, no wind on the pitot.\n\nZero %.1f Pa%s\nNow %.1f Pa",
+           MS4525DO_ZeroOffsetPa(),
+           MS4525DO_ZeroRefused() ? " (last one refused)" : "",
+           MS4525DO_PressurePa());
+  mbox1 = lv_msgbox_create(NULL, "Air speed", buf, btns, true);
+  lv_obj_set_style_text_font(mbox1, &lv_font_montserrat_16, 0);
+  lv_obj_add_event_cb(mbox1, mbox1_airspeed_zero_cb, LV_EVENT_ALL, mbox1);
+  lv_obj_center(mbox1);
+}
+#endif
 
 // 1.1.3 Popup for timer restart
 void lv_timer_restart_msgbox(void)
@@ -3395,6 +3495,14 @@ void actionInTab(touchLocation location)
     }
     break;
 #endif
+#if defined(RB_ENABLE_SPD) && defined(RB_ENABLE_MS4525DO)
+  case RB02_TAB_SPD:
+    if (location == RB02_TOUCH_CENTER && MS4525DO_Present())
+    {
+      lv_airspeed_zero_msgbox();
+    }
+    break;
+#endif
 #ifdef RB_ENABLE_VBR
   case RB02_TAB_VBR:
 #endif
@@ -3637,6 +3745,18 @@ static void DisableFilteringGyroChanged(lv_event_t *e)
 
   nvsStoreFilters();
 }
+#if defined(RB_ENABLE_SPD) && defined(RB_ENABLE_MS4525DO)
+static void AirspeedFilteringChanged(lv_event_t *e)
+{
+  MS4525DO_SetFilter(lv_slider_get_value(lv_event_get_target(e)));
+
+  char buf[32];
+  snprintf(buf, sizeof(buf), "Air speed filtering: %u", MS4525DO_Filter());
+  lv_label_set_text(SettingLabelFilterAirspeed, buf);
+
+  nvsStoreFilters();
+}
+#endif
 static void DriverLoopMillisecondsChanged(lv_event_t *e)
 {
   uint8_t FilterMoltiplierInt = lv_slider_get_value(lv_event_get_target(e));
@@ -3940,6 +4060,41 @@ static void Onboard_create_Setup(lv_obj_t *parent)
 
     lineY += 70;
   }
+
+#if defined(RB_ENABLE_SPD) && defined(RB_ENABLE_MS4525DO)
+  // 1.7.4 Air speed low pass, only with the pitot connected
+  if (MS4525DO_Present())
+  {
+    lv_obj_t *DisableFiltering = lv_slider_create(parent);
+    lv_obj_add_flag(DisableFiltering, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(DisableFiltering, 300, 35);
+    lv_obj_set_style_radius(DisableFiltering, 3, LV_PART_KNOB); // Adjust the value for more or less rounding
+    lv_obj_set_style_bg_opa(DisableFiltering, LV_OPA_TRANSP, LV_PART_KNOB);
+
+    lv_obj_set_style_bg_color(DisableFiltering, lv_color_hex(0xAAAAAA), LV_PART_KNOB);
+    lv_obj_set_style_bg_color(DisableFiltering, lv_color_hex(0xFFFFFF), LV_PART_INDICATOR);
+    lv_obj_set_style_outline_width(DisableFiltering, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_outline_color(DisableFiltering, lv_color_hex(0xD3D3D3), LV_PART_INDICATOR);
+    lv_slider_set_range(DisableFiltering, 0, MS4525_FILTER_MAX);
+    lv_slider_set_value(DisableFiltering, MS4525DO_Filter(), LV_ANIM_OFF);
+    lv_obj_add_event_cb(DisableFiltering, AirspeedFilteringChanged, LV_EVENT_VALUE_CHANGED, DisableFiltering);
+    lv_obj_align(DisableFiltering, LV_ALIGN_CENTER, 0, lineY + 30);
+
+    lv_obj_t *DisableFilteringLabel = lv_label_create(parent);
+    lv_obj_set_size(DisableFilteringLabel, 300, 20);
+    lv_obj_align(DisableFilteringLabel, LV_ALIGN_CENTER, 0, lineY);
+    lv_obj_set_style_text_align(DisableFilteringLabel, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(DisableFilteringLabel, &lv_font_montserrat_16, 0);
+    char buf[32];
+    snprintf(buf, sizeof(buf), "Air speed filtering: %u", MS4525DO_Filter());
+    lv_label_set_text(DisableFilteringLabel, buf);
+    lv_obj_add_style(DisableFilteringLabel, &style_title, LV_STATE_DEFAULT);
+
+    SettingLabelFilterAirspeed = DisableFilteringLabel;
+
+    lineY += 70;
+  }
+#endif
 
   if (true)
   {
@@ -4860,25 +5015,12 @@ static void Onboard_create_Speed(lv_obj_t *parent)
     lv_obj_align(label, LV_ALIGN_CENTER, 0, -35);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    if (isKmh == 1)
-    {
-      #if defined(RB_ENABLE_IAS)
-      lv_label_set_text(label, "AIR SPEED KMH");
-      #else
-      lv_label_set_text(label, "GPS SPEED KMH");
-      #endif
-    }
-    else
-    {
-      #if defined(RB_ENABLE_IAS)
-      lv_label_set_text(label, "AIR SPEED KT");
-      #else
-      lv_label_set_text(label, "GPS SPEED KT");
-      #endif
-    }
+    // The text follows the source: update_Speed_lvgl_tick()
+    lv_label_set_text(label, isKmh == 1 ? "GPS SPEED KMH" : "GPS SPEED KT");
     lv_obj_add_style(label, &style_title, LV_STATE_DEFAULT);
+    Screen_Speed_Title = label;
   }
-#if defined(RB_ENABLE_IAS)
+  // GPS speed below the air speed, hidden unless both are available
   if (true)
   {
     lv_obj_t *label = lv_label_create(parent);
@@ -4886,17 +5028,11 @@ static void Onboard_create_Speed(lv_obj_t *parent)
     lv_obj_align(label, LV_ALIGN_CENTER, 0, 55);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    if (isKmh == 1)
-    {
-      lv_label_set_text(label, "GPS SPEED");
-    }
-    else
-    {
-      lv_label_set_text(label, "GPS SPEED");
-    }
+    lv_label_set_text(label, "GPS SPEED");
     lv_obj_add_style(label, &style_title, LV_STATE_DEFAULT);
+    lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
+    Screen_Speed_GPSTitle = label;
   }
-#endif
 
   uint8_t radius = (460 - 98) / 2;
   uint16_t speedKt = 0;
@@ -4948,9 +5084,8 @@ static void Onboard_create_Speed(lv_obj_t *parent)
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", 0);
   lv_label_set_text(Screen_Speed_SpeedText, buf);
-  singletonConfig()->ui.labelGPSSpeed = Screen_Speed_SpeedText;
+  singletonConfig()->ui.labelIASSpeed = Screen_Speed_SpeedText;
   }
-#if defined(RB_ENABLE_IAS)
   if(true){
   lv_obj_t *Screen_Speed_SpeedText = NULL;
   Screen_Speed_SpeedText = lv_label_create(parent);
@@ -4964,10 +5099,9 @@ static void Onboard_create_Speed(lv_obj_t *parent)
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", 0);
   lv_label_set_text(Screen_Speed_SpeedText, buf);
-  singletonConfig()->ui.labelIASSpeed = singletonConfig()->ui.labelGPSSpeed;
+  lv_obj_add_flag(Screen_Speed_SpeedText, LV_OBJ_FLAG_HIDDEN);
   singletonConfig()->ui.labelGPSSpeed = Screen_Speed_SpeedText;
   }
-#endif
 
   lv_obj_add_event_cb(parent, speedBgClicked, LV_EVENT_CLICKED, NULL);
 }

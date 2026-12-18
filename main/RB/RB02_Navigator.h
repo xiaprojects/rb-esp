@@ -83,10 +83,10 @@ typedef enum
 #ifdef RB_ENABLE_TRN
   RB02_TAB_TRN,
 #endif
-#ifdef RB_ENABLE_GPS
 #ifdef RB_ENABLE_TRK
   RB02_TAB_TRK,
 #endif
+#ifdef RB_ENABLE_GPS
 #ifdef RB_ENABLE_MAP
   RB02_TAB_MAP,
 #endif

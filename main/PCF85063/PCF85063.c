@@ -25,9 +25,13 @@ Info:Initiate Normal Mode, RTC Run, NO reset, No correction , 24hr format, Inter
 ******************************************************************************/
 void PCF85063_Init()
 {
+	// 1.7.4 No ESP_ERROR_CHECK in this driver: it aborted, so any device that upset the
+	// shared I2C bus (an external sensor wired wrong) put the display in a boot loop,
+	// and one glitch of the 1 Hz RTC_Loop() rebooted it in flight. The RTC is not
+	// needed to fly: a failure is logged and the clock is skipped.
 	uint8_t Value = RTC_CTRL_1_DEFAULT|RTC_CTRL_1_CAP_SEL;
 
-	ESP_ERROR_CHECK(I2C_Write(PCF85063_ADDRESS, RTC_CTRL_1_ADDR, &Value, 1));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Write(PCF85063_ADDRESS, RTC_CTRL_1_ADDR, &Value, 1));
 
 	// datetime_t Now_datetime= {0};
 	// Now_datetime.year = 2024;
@@ -52,7 +56,7 @@ Info:
 void PCF85063_Reset()
 {
 	uint8_t Value = RTC_CTRL_1_DEFAULT|RTC_CTRL_1_CAP_SEL|RTC_CTRL_1_SR;
-	ESP_ERROR_CHECK(I2C_Write(PCF85063_ADDRESS, RTC_CTRL_1_ADDR, &Value, 1));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Write(PCF85063_ADDRESS, RTC_CTRL_1_ADDR, &Value, 1));
 }
 
 /******************************************************************************
@@ -65,7 +69,7 @@ void PCF85063_Set_Time(datetime_t time)
 	uint8_t buf[3] = {decToBcd(time.second),
 					  decToBcd(time.minute),
 					  decToBcd(time.hour)};
-	ESP_ERROR_CHECK(I2C_Write(PCF85063_ADDRESS, RTC_SECOND_ADDR, buf, 3));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Write(PCF85063_ADDRESS, RTC_SECOND_ADDR, buf, 3));
 }
 
 /******************************************************************************
@@ -79,7 +83,7 @@ void PCF85063_Set_Date(datetime_t date)
 					  decToBcd(date.dotw),
 					  decToBcd(date.month),
 					  decToBcd(date.year - YEAR_OFFSET)};
-	ESP_ERROR_CHECK(I2C_Write(PCF85063_ADDRESS, RTC_DAY_ADDR, buf, 4));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Write(PCF85063_ADDRESS, RTC_DAY_ADDR, buf, 4));
 }
 
 /******************************************************************************
@@ -96,7 +100,7 @@ void PCF85063_Set_All(datetime_t time)
 					  decToBcd(time.dotw),
 					  decToBcd(time.month),
 					  decToBcd(time.year - YEAR_OFFSET)};
-	ESP_ERROR_CHECK(I2C_Write(PCF85063_ADDRESS, RTC_SECOND_ADDR, buf, 7));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Write(PCF85063_ADDRESS, RTC_SECOND_ADDR, buf, 7));
 }
 
 /******************************************************************************
@@ -107,7 +111,9 @@ Info:
 void PCF85063_Read_Time(datetime_t *time)
 {
 	uint8_t buf[7] = {0};
-	ESP_ERROR_CHECK(I2C_Read(PCF85063_ADDRESS, RTC_SECOND_ADDR, buf, 7));
+	// 1 Hz from RTC_Loop(): a failed read keeps the last time, without a log line each second
+	if (I2C_Read(PCF85063_ADDRESS, RTC_SECOND_ADDR, buf, 7) != ESP_OK)
+		return;
 	time->second = bcdToDec(buf[0] & 0x7F);
 	time->minute = bcdToDec(buf[1] & 0x7F);
 	time->hour = bcdToDec(buf[2] & 0x3F);
@@ -126,7 +132,7 @@ void PCF85063_Enable_Alarm()
 {
 	uint8_t Value = RTC_CTRL_2_DEFAULT | RTC_CTRL_2_AIE;
 	Value &= ~RTC_CTRL_2_AF;
-	ESP_ERROR_CHECK(I2C_Write(PCF85063_ADDRESS, RTC_CTRL_2_ADDR, &Value, 1));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Write(PCF85063_ADDRESS, RTC_CTRL_2_ADDR, &Value, 1));
 }
 
 /******************************************************************************
@@ -137,7 +143,7 @@ Info:
 uint8_t PCF85063_Get_Alarm_Flag()
 {
 	uint8_t Value = 0;
-	ESP_ERROR_CHECK(I2C_Read(PCF85063_ADDRESS, RTC_CTRL_2_ADDR, &Value, 1));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Read(PCF85063_ADDRESS, RTC_CTRL_2_ADDR, &Value, 1));
 	//printf("Value = 0x%x",Value);
 	Value &= RTC_CTRL_2_AF | RTC_CTRL_2_AIE;
 	return Value;
@@ -160,7 +166,7 @@ void PCF85063_Set_Alarm(datetime_t time)
 		RTC_ALARM, 	//disalbe day
 		RTC_ALARM	//disalbe weekday
 	};
-	ESP_ERROR_CHECK(I2C_Write(PCF85063_ADDRESS, RTC_SECOND_ALARM, buf, 6));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Write(PCF85063_ADDRESS, RTC_SECOND_ALARM, buf, 6));
 }
 
 /******************************************************************************
@@ -171,7 +177,7 @@ Info:
 void PCF85063_Read_Alarm(datetime_t *time)
 {
 	uint8_t bufss[6] = {0};
-	ESP_ERROR_CHECK(I2C_Read(PCF85063_ADDRESS, RTC_SECOND_ALARM, bufss, 6));
+	ESP_ERROR_CHECK_WITHOUT_ABORT(I2C_Read(PCF85063_ADDRESS, RTC_SECOND_ALARM, bufss, 6));
 	time->second = bcdToDec(bufss[0] & 0x7F);
 	time->minute = bcdToDec(bufss[1] & 0x7F);
 	time->hour = bcdToDec(bufss[2] & 0x3F);
