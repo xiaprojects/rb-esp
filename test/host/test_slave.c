@@ -236,20 +236,38 @@ void test_rbatt_turn_rate_out_of_range_is_absent(void)
     TEST_ASSERT_EQUAL_UINT8(0, slave->turnRatePresent);
 }
 
-/* Built with the format string and checksum call of the sender in
- * rb_increase_lvgl_tick(), so a change on either side shows up here. */
+/* The body rb_increase_lvgl_tick() sends, through the parser and back */
+static const RB09_MasterAttitude MASTER_ATT = {
+    .roll = -33.33f, .pitch = 12.5f, .yaw = -179.99f,
+    .accel = {1.02f, -0.5f, 0.25f},
+    .gyro = {-3.5f, 2.25f, 15.75f},
+    .gpsAccel = {0.12f, -0.34f},
+    .beta = 0.98f,
+    .turnRate = -3.12f,
+};
+
+static const char *master_line(const RB09_MasterAttitude *att)
+{
+    char body[180];
+    int n = RB09_Slave_FormatAttitude(body, sizeof(body), att);
+    TEST_ASSERT_EQUAL_INT(strlen(body), n);
+    return sealed(body);
+}
+
+/* No magnetometer, or not calibrated: fields 13-16 empty as RB-01, never 0.00,
+ * whatever the struct holds */
 void test_rbatt_as_the_rb02_sender_writes_it(void)
 {
+    RB09_MasterAttitude att = MASTER_ATT;
+    att.mag[0] = 21.5f;
+    att.compass = 268.4f;
+    char buf[180];
+    RB09_Slave_FormatAttitude(buf, sizeof(buf), &att);
+    TEST_ASSERT_EQUAL_STRING("$RBATT,-33.33,12.50,-179.99,1.02,-0.50,0.25,-3.50,2.25,15.75,0.12,-0.34,,,,,,0.98,-3.12", buf);
+
     const float v[18] = {-33.33f, 12.5f, -179.99f, 1.02f, -0.5f, 0.25f, -3.5f, 2.25f, 15.75f,
                          0.12f, -0.34f, 0, 0, 0, 0, 0, 0.98f, -3.12f};
-    char buf[180];
-    snprintf(buf, sizeof(buf), "$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
-             v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8],
-             v[9], v[10], 0.0, 0.0, 0.0, 0.0, 0.0, v[16], v[17]);
-    char line[200];
-    snprintf(line, sizeof(line), "%s*%02X\n", buf, nmeaChecksum(buf));
-
-    TEST_ASSERT_EQUAL_UINT8(1, parse(line));
+    TEST_ASSERT_EQUAL_UINT8(1, parse(master_line(&att)));
     for (int i = 0; i < 18; i++)
         TEST_ASSERT_FLOAT_WITHIN(0.005f, v[i], rbatt_field(i));
     TEST_ASSERT_EQUAL_UINT8(1, slave->turnRatePresent);
@@ -377,6 +395,40 @@ void test_compass_from_the_rb01_goldens(void)
     TEST_ASSERT_EQUAL_UINT8(1, parse_compass(RB01_NEITHER));
     TEST_ASSERT_EQUAL_HEX8(0, compass.present);
     TEST_ASSERT_EQUAL_UINT8(0, RB09_Remote_CompassHeading(&compass, T0_US, &heading));
+}
+
+/* The RB-02 as the master: its calibrated compass reaches the reader, and goes
+ * at once when it is no longer valid */
+void test_compass_from_the_rb02_sender(void)
+{
+    RB09_MasterAttitude att = MASTER_ATT;
+    float heading;
+    memset(&compass, 0, sizeof(compass));
+    att.compassPresent = 1;
+    att.mag[0] = 21.5f;
+    att.mag[1] = -1.25f;
+    att.mag[2] = 40.75f;
+    att.compass = 268.4f;
+    char buf[180];
+    RB09_Slave_FormatAttitude(buf, sizeof(buf), &att);
+    TEST_ASSERT_EQUAL_STRING("$RBATT,-33.33,12.50,-179.99,1.02,-0.50,0.25,-3.50,2.25,15.75,0.12,-0.34,,"
+                             "21.50,-1.25,40.75,268.40,0.98,-3.12", buf);
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(master_line(&att)));
+    TEST_ASSERT_EQUAL_HEX8(RB09_REMOTE_MAG_VECTOR | RB09_REMOTE_MAG_HEADING, compass.present);
+    TEST_ASSERT_EQUAL_FLOAT(40.75f, compass.mag.z);
+    TEST_ASSERT_EQUAL_FLOAT(268.4f, compass.heading);
+
+    /* North is a real 0.00, and 359.999 does not go out as 360.00 */
+    att.compass = 359.999f;
+    RB09_Slave_FormatAttitude(buf, sizeof(buf), &att);
+    TEST_ASSERT_NOT_NULL(strstr(buf, ",40.75,0.00,0.98,"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(master_line(&att)));
+    TEST_ASSERT_EQUAL_UINT8(1, RB09_Remote_CompassHeading(&compass, T0_US, &heading));
+    TEST_ASSERT_EQUAL_FLOAT(0, heading);
+
+    att.compassPresent = 0;
+    TEST_ASSERT_EQUAL_UINT8(1, parse_compass(master_line(&att)));
+    TEST_ASSERT_EQUAL_HEX8(0, compass.present);
 }
 
 /* The goldens are still whole $RBATT for the RB-09 attitude */
@@ -1499,6 +1551,7 @@ int main(void)
     RUN_TEST(test_rbatt_with_no_valid_field_is_rejected);
     RUN_TEST(test_rbatt_field_ranges);
     RUN_TEST(test_compass_from_the_rb01_goldens);
+    RUN_TEST(test_compass_from_the_rb02_sender);
     RUN_TEST(test_compass_goldens_drive_the_rb09_attitude);
     RUN_TEST(test_compass_legacy_zeros_are_no_compass);
     RUN_TEST(test_compass_rbsim_rb09_recording_has_none);

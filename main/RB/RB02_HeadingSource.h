@@ -21,7 +21,8 @@
  * the screen asks Update() what to draw. Host tested (test/host/test_compass.c).
  *
  * - The centre tap cycles MAG -> TRK -> GYR -> MAG (TRK -> GYR -> TRK on a
- *   build without RB_ENABLE_MAG).
+ *   build without RB_ENABLE_MAG; MAG -> GYR -> MAG on one without
+ *   RB_ENABLE_GPS, which starts on MAG: RB02_HeadingSource_WithoutGps()).
  * - A source that cannot give a heading shows "---" and says why in the label.
  *   There is no automatic fall-back: the pilot chose it.
  * - Entering GYR sets the gyro correction so the card continues from the value
@@ -93,6 +94,7 @@ typedef struct
 {
     RB02_HeadingSourceMode mode;
     bool magBuilt; /* MAG is in the cycle: a chip or a master's compass can be read */
+    bool noGps;    /* TRK is not in the cycle: RB02_HeadingSource_WithoutGps() */
     /* The pilot chose the mode (stored, or a centre tap): no automatic move to MAG */
     bool chosen;
     /* Added to gyroYaw in GYR. The firmware mirrors it to
@@ -113,6 +115,10 @@ typedef struct
 /* storedMode: the NVS byte (RB02_HDG_SRC_UNSET if none). magChipAtBoot: a chip
  * answered the boot probe and a calibration is stored. */
 void RB02_HeadingSource_Init(RB02_HeadingSource *s, bool magBuilt, uint8_t storedMode, bool magChipAtBoot);
+/* A build without RB_ENABLE_GPS (the MAG templates): call it after Init(). TRK
+ * leaves the cycle; when Init() picked it, MAG takes its place, calibrated or
+ * not, so the label says what is missing (GYR if MAG is not built). */
+void RB02_HeadingSource_WithoutGps(RB02_HeadingSource *s);
 /* Centre tap. Returns the new mode, for the caller to store. */
 RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB02_HeadingInputs *in);
 /* N/S: +-RB02_HDG_GYR_STEP. Only in GYR; returns false otherwise. */

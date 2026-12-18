@@ -41,6 +41,7 @@ static lv_obj_t *labelCalStatus;
 static lv_obj_t *labelCalButton;
 static lv_obj_t *buttonAccept;
 static lv_obj_t *buttonGround;
+static lv_obj_t *buttonTurn;
 static lv_obj_t *labelMounting;
 static lv_obj_t *labelOffset;
 static lv_obj_t *labelVariation;
@@ -170,6 +171,9 @@ void RB02_CompassSetup_Create(lv_obj_t *parent, int *lineY)
     /* Without GPS (bench, no GPS fitted): turn the unit by hand. Hidden while a calibration runs */
     buttonGround = button(parent, 0, *lineY, "CALIBRATE ON GROUND", command_clicked,
                           RB02_COMPASS_CMD_CAL_START_GROUND, NULL);
+    *lineY += 60;
+    /* Installed: the aircraft turned once on its wheels, nosewheel or tailwheel. Needs the 3D one above */
+    buttonTurn = button(parent, 0, *lineY, "AIRCRAFT TURN", command_clicked, RB02_COMPASS_CMD_CAL_START_TURN, NULL);
     *lineY += 60;
     /* After a calibration: the mounting and the offset from pointing N, E, S, W */
     buttonSwing = button(parent, 0, *lineY, "COMPASS SWING", command_clicked, RB02_COMPASS_CMD_SWING_START, NULL);
@@ -387,6 +391,9 @@ void RB02_CompassSetup_Tick(void)
         else if (s.calLevel)
             snprintf(buf, sizeof(buf), "LEVEL: turn %u%%  n %u%s", s.calCoverage, s.calSamples,
                      s.calTilted > 0 ? "  KEEP LEVEL" : "");
+        else if (s.calTurn)
+            snprintf(buf, sizeof(buf), "AIRCRAFT: turn %u%%  n %u%s", s.calCoverage, s.calSamples,
+                     s.calTilted > 0 ? "  TILTED" : "");
         else if (s.calSamples == 0 && s.calOnGround > 0)
             snprintf(buf, sizeof(buf), "CAL: NEED GPS > %.0f KM/H", RB02_COMPASS_CAL_MIN_SPEED_KMH);
         else
@@ -400,6 +407,8 @@ void RB02_CompassSetup_Tick(void)
             snprintf(buf, sizeof(buf), "SWING OK: largest error %.0f", s.swingResult.errDeg);
         else if (s.calLevel)
             snprintf(buf, sizeof(buf), "LEVEL OK %.1f%% %s", s.fitResidual, RB02_Compass_MountName(s.fitMounting));
+        else if (s.calTurn)
+            snprintf(buf, sizeof(buf), "TURN OK %.1f%%  Dip used %.0f", s.fitResidual, st->dipDeg);
         else
             snprintf(buf, sizeof(buf), "%sFIT OK residual %.1f%%  n %u", s.calGround ? "GND " : "", s.fitResidual,
                      s.calSamples);
@@ -420,6 +429,7 @@ void RB02_CompassSetup_Tick(void)
     default:
         snprintf(buf, sizeof(buf), "%s",
                  s.swingRefused  ? "SWING: CALIBRATE FIRST (3D)"
+                 : s.turnRefused ? "TURN: CALIBRATE FIRST (3D)"
                  : s.alignRefused ? "ALIGN REFUSED: level, GPS, MAG valid"
                                   : "");
         lv_label_set_text(labelCalButton, "CALIBRATE");
@@ -432,6 +442,7 @@ void RB02_CompassSetup_Tick(void)
     if (s.calState == RB02_COMPASS_CAL_IDLE)
     {
         lv_obj_clear_flag(buttonGround, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(buttonTurn, LV_OBJ_FLAG_HIDDEN);
         if (advancedShown)
             lv_obj_clear_flag(buttonLevel, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(buttonSwing, LV_OBJ_FLAG_HIDDEN);
@@ -439,6 +450,7 @@ void RB02_CompassSetup_Tick(void)
     else
     {
         lv_obj_add_flag(buttonGround, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(buttonTurn, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(buttonLevel, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(buttonSwing, LV_OBJ_FLAG_HIDDEN);
     }
@@ -478,7 +490,7 @@ void RB02_CompassSetup_Tick(void)
     lv_label_set_text(labelOffset, buf);
     snprintf(buf, sizeof(buf), "Variation %.1f %s", fabsf(st->variationEast), st->variationEast < 0 ? "W" : "E");
     lv_label_set_text(labelVariation, buf);
-    snprintf(buf, sizeof(buf), "Dip %.0f%s", st->dipDeg, st->calLevel ? "" : " (swing: sign only)");
+    snprintf(buf, sizeof(buf), "Dip %.0f%s", st->dipDeg, st->calLevel ? "" : " (for AIRCRAFT TURN)");
     lv_label_set_text(labelDip, buf);
 }
 #endif

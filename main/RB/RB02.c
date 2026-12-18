@@ -132,6 +132,9 @@ void DidYouJoinedDiscord()
 
 // Every build: a master sends the $RBAIR an RB-09 reads
 #include "RB09_Slave.h"
+#ifdef RB_ENABLE_MAG
+#include "RB02_CompassService.h"
+#endif
 
 #if RB_LICENSE_TYPE == RB_LICENSE_TYPE_COMMERCIAL
 #include "RB_License.h"
@@ -3006,28 +3009,23 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     char buf[180];
     if (nmeaOutputSend & RB09_MASTER_SEND_RBATT)
     {
-        snprintf(buf, sizeof(buf),"$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f",
-               AttitudeRoll,
-               AttitudePitch,
-               AttitudeYaw,
-               AccelFiltered.x,
-               AccelFiltered.y,
-               AccelFiltered.z,
-               // 1.7.4 Bias corrected, as they were while the bias was
-               // also written into the sensor's hardware offset
-               GyroFiltered.x + GyroBias.x,
-               GyroFiltered.y + GyroBias.y,
-               GyroFiltered.z + GyroBias.z,
-               GPSAccelerationForAttitudeCompensation,
-               GPSLateralYAcceleration,
-               0.0,
-               0.0,
-               0.0,
-               0.0,
-               0.0,
-               AttitudeBalanceAlphaAerobatics,
-               // 1.7.3 Turn rate for the RB-09 Turn & Slip, appended so older slaves ignore it
-               AttitudeYawDegreePerSecond);
+        RB09_MasterAttitude att = {
+            .roll = AttitudeRoll,
+            .pitch = AttitudePitch,
+            .yaw = AttitudeYaw,
+            .accel = {AccelFiltered.x, AccelFiltered.y, AccelFiltered.z},
+            // 1.7.4 Bias corrected, as they were while the bias was
+            // also written into the sensor's hardware offset
+            .gyro = {GyroFiltered.x + GyroBias.x, GyroFiltered.y + GyroBias.y, GyroFiltered.z + GyroBias.z},
+            .gpsAccel = {GPSAccelerationForAttitudeCompensation, GPSLateralYAcceleration},
+            .beta = AttitudeBalanceAlphaAerobatics,
+            .turnRate = AttitudeYawDegreePerSecond,
+        };
+#ifdef RB_ENABLE_MAG
+        // 1.7.4 This unit's own magnetometer, only while calibrated and valid
+        att.compassPresent = RB02_CompassService_Field(att.mag, &att.compass);
+#endif
+        RB09_Slave_FormatAttitude(buf, sizeof(buf), &att);
         printf("%s*%02X\n", buf,nmeaChecksum(buf));
     }
         // 1.7.2 Air data for an RB-09 remote display, only while the barometer is

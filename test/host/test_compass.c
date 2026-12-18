@@ -1016,6 +1016,66 @@ static void test_level_calibration_through_the_compass(void)
     }
 }
 
+/* The vector $RBATT sends with the heading (RB02_CompassService_Field): the
+ * earth's field in the body frame, for a 3D and for a level calibration, whose
+ * vertical is computed. The heading offset is not in it, as RB-01's MagBody. */
+static void test_body_field_is_published_with_the_heading(void)
+{
+    const double att[][3] = {{0, 0, 0}, {90, 0, 0}, {200, 8, 25}, {300, -10, -40}};
+    for (int level = 0; level < 2; level++)
+        for (unsigned i = 0; i < sizeof(att) / sizeof(att[0]); i++)
+        {
+            RB02_CompassCal cal = truth_cal();
+            float want[3], chip[3], raw[3];
+            RB02_Compass c;
+            RB02_Compass_Init(&c);
+            body_field(att[i][0], att[i][1], att[i][2], want);
+            const uint8_t mounting = 5;
+            RB02_Compass_SetMounting(&c, mounting);
+            chip_from_body((const float(*)[3])c.mount, want, chip);
+            raw_from_chip(&cal, chip, raw);
+            float dip = 0;
+            if (level)
+            {
+                /* A level calibration reads the horizontal field as 1, and its vertical axis is dead */
+                float flat[3];
+                body_field(0, 0, 0, flat);
+                dip = atan2f(flat[2], flat[0]) / (float)DEG2RAD;
+                for (int k = 0; k < 3; k++)
+                {
+                    cal.scale[k] *= flat[0];
+                    if (fabsf(c.mount[2][k]) > 0.5f)
+                        raw[k] = 5.7f;
+                }
+            }
+            RB02_Compass_SetCalibration(&c, &cal);
+            RB02_Compass_SetLevel(&c, level != 0, dip);
+            c.headingOffset = 10;
+            TEST_ASSERT_TRUE(RB02_Compass_Update(&c, raw, (float)att[i][1], (float)att[i][2]));
+            for (int k = 0; k < 3; k++)
+                TEST_ASSERT_FLOAT_WITHIN(0.002f, want[k], c.body[k]);
+            TEST_ASSERT_FLOAT_WITHIN(0.1f, 0, RB02_Compass_DiffDeg(c.heading, (float)att[i][0] + 10));
+            if (i == 0)
+                TEST_ASSERT_TRUE_MESSAGE(c.body[0] > 0 && c.body[2] > 0, "nose north, level: forward and down");
+
+            /* A spike holds both; uncalibrated there is neither */
+            float held[3];
+            for (int k = 0; k < RB02_COMPASS_MEAN_WARMUP; k++)
+            {
+                raw[0] += (k & 1) ? 0.01f : -0.01f; /* not frozen */
+                RB02_Compass_Update(&c, raw, (float)att[i][1], (float)att[i][2]);
+            }
+            memcpy(held, c.body, sizeof(held));
+            float spike[3] = {raw[0] * 9 + 500, raw[1] + 500, raw[2] + 500};
+            TEST_ASSERT_TRUE(RB02_Compass_Update(&c, spike, (float)att[i][1], (float)att[i][2]));
+            TEST_ASSERT_EQUAL_FLOAT_ARRAY(held, c.body, 3);
+            RB02_CompassCal none = {0};
+            RB02_Compass_SetCalibration(&c, &none);
+            TEST_ASSERT_FALSE(RB02_Compass_Update(&c, raw, (float)att[i][1], (float)att[i][2]));
+        }
+}
+
+
 /* A compass swing as the service takes it: the unit held level-ish pointing
  * pointError degrees right of each of N, E, S, W (the ones in `which`), each
  * point the mean of 40 noisy samples, the gyro with its own origin */
@@ -2888,6 +2948,7 @@ int main(void)
     RUN_TEST(test_level_calibration_dip_error_matters_only_banked);
     RUN_TEST(test_level_calibration_refuses_what_it_cannot_use);
     RUN_TEST(test_level_calibration_through_the_compass);
+    RUN_TEST(test_body_field_is_published_with_the_heading);
     RUN_TEST(test_collector_is_not_filled_by_chip_noise);
     RUN_TEST(test_swing_finds_every_mounting_and_the_offset);
     RUN_TEST(test_swing_finds_a_turned_chip_and_the_centre);

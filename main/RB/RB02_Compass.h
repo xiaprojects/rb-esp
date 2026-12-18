@@ -130,6 +130,33 @@
  * standard deviation, degrees), and every other is at least twice as spread */
 #define RB02_COMPASS_LEVEL_TILT_MAX_SPREAD_DEG 8.0f
 
+/* ---- Aircraft turn (the installed unit, on the wheels) -----------------------
+ * One full turn in place, pushed by hand, at whatever attitude the aircraft
+ * sits in: nosewheel level, tailwheel 10-15 degrees nose up. It cannot be
+ * banked, so the 3D fit has nothing to work on, and tilted the level fit finds
+ * no still axis. But at a constant attitude the field traces a circle around the
+ * true vertical, whatever way the chip is turned:
+ *   its centre is the hard iron across the vertical,
+ *   its radius is the horizontal field H,
+ *   the hard iron along the vertical is what is left of the mean once the
+ *   earth's own H tan(dip) is taken off: this is why the Dip must be right.
+ * That last part does nothing in the attitude of the turn, but a tailwheel
+ * flies 10-15 degrees away from it, and any aircraft banks.
+ * The shape (the scale ratios) comes from the 3D calibration made by hand
+ * before the installation, which is also what proved that the three axes work. */
+#define RB02_COMPASS_TURN_MAX_ROLL_DEG 10.0f
+#define RB02_COMPASS_TURN_MIN_PITCH_DEG (-10.0f)
+#define RB02_COMPASS_TURN_MAX_PITCH_DEG 20.0f
+/* Further than this from the attitude at the start: the tail was lifted */
+#define RB02_COMPASS_TURN_ATTITUDE_TOL_DEG 5.0f
+/* RMS distance from the circle, percent of its radius (5 % is 3 degrees) */
+#define RB02_COMPASS_TURN_RESIDUAL_MAX_PCT 5.0f
+/* The field strength found, H / cos(dip), against the 3D calibration's */
+#define RB02_COMPASS_TURN_FIELD_MIN 0.75f
+#define RB02_COMPASS_TURN_FIELD_MAX 1.33f
+/* The centre may move this much from the 3D calibration's (field = 1) */
+#define RB02_COMPASS_TURN_MAX_MOVE 1.5f
+
 /* 24 right-angle rotations, then the same 24 mirrored (chip Y reversed): a
  * clone or breakout with one axis reversed reads a heading that turns the wrong
  * way, which no rotation fixes */
@@ -190,7 +217,8 @@ typedef struct
     bool haveHeading;
     float heading;    /* smoothed, [0, 360) */
     float rawHeading; /* this sample, not smoothed */
-    bool valid;
+    float body[3];    /* the calibrated field of that sample: unit vector, body FRD, no headingOffset */
+    bool valid;       /* heading and body: held together through a spike, gone together */
 } RB02_Compass;
 
 /* ---- Angles --------------------------------------------------------------- */
@@ -217,6 +245,11 @@ float RB02_Compass_HeadingFromRaw(const RB02_CompassCal *cal, const float mount[
  * NAN beyond 75 degrees of bank or pitch, where that is too ill-conditioned. */
 float RB02_Compass_HeadingFromRawLevel(const RB02_CompassCal *cal, const float mount[3][3], float offsetDeg,
                                        float pitchDeg, float rollDeg, const float raw[3], float tanDip);
+/* The calibrated field those two read the heading from: unit length, body FRD.
+ * level: as HeadingFromRawLevel, the vertical comes from tanDip. false where
+ * they return NAN. */
+bool RB02_Compass_BodyField(const RB02_CompassCal *cal, const float mount[3][3], bool level, float tanDip,
+                            float pitchDeg, float rollDeg, const float raw[3], float body[3]);
 /* Exponential smoothing on the shortest angular difference */
 float RB02_Compass_Smooth(float last, float now, float alpha);
 /* The smoothing alpha for filtering level n (0 = none), clamped to RB02_COMPASS_FILTER_MAX */
@@ -274,6 +307,7 @@ typedef enum
     RB02_COMPASS_FIT_SWING_MISMATCH, /* swing: no mounting reads the points where they were */
     RB02_COMPASS_FIT_SWING_UNCLEAR,  /* swing: two different mountings read them */
     RB02_COMPASS_FIT_SWING_ORDER,    /* swing: the gyro saw no quarter turn right from one point to the next */
+    RB02_COMPASS_FIT_TURN_FIELD,     /* aircraft turn: field strength off: wrong Dip, or a disturbed place */
 } RB02_CompassFitResult;
 
 typedef struct
@@ -318,6 +352,16 @@ RB02_CompassFitResult RB02_CompassCollector_Fit(const RB02_CompassCollector *col
  * the horizontal scale, unused) and the mounting it found. */
 RB02_CompassFitResult RB02_Compass_FitLevel(const float (*samples)[3], const float *headings, uint16_t count,
                                             RB02_CompassCal *out, uint8_t *mounting, float *residualPct);
+/* Aircraft turn: samples from one full turn at a constant attitude, headings[i]
+ * the gyro heading when sample i was stored. shape: the 3D calibration in use.
+ * dipDeg: the local dip, down positive. mirrored: the chip is a left-handed one
+ * (mounting >= RB02_COMPASS_ROTATIONS); the gyro's turn direction then tells
+ * down from up. Gives the calibration; the mounting is not touched. */
+RB02_CompassFitResult RB02_Compass_FitTurn(const RB02_CompassCal *shape, const float (*samples)[3],
+                                           const float *headings, uint16_t count, float dipDeg, bool mirrored,
+                                           RB02_CompassCal *out, float *residualPct);
+/* The attitude an aircraft turn or a swing point is taken in */
+bool RB02_Compass_GroundAttitudeOk(float pitchDeg, float rollDeg);
 /* The rocking step: of the four mountings that turn `guess` about the vertical,
  * the one whose tilt-compensated heading of the n tilted samples (raw, with
  * their pitch, roll and gyro heading) keeps the steadiest difference to the
@@ -327,7 +371,8 @@ RB02_CompassFitResult RB02_Compass_LevelForward(const RB02_CompassCal *cal, uint
                                                 const float *pitch, const float *roll, const float *gyro, uint16_t n,
                                                 float tanDip, uint8_t *mounting, float *spreadDeg);
 /* ---- Compass swing: the mounting and the heading offset, no gyro ---------- */
-/* With a calibration (offset and scale) in hand, the unit is held level
+/* With a calibration (offset and scale) in hand, the unit is held level (or the
+ * aircraft stands on its wheels: RB02_Compass_GroundAttitudeOk())
  * pointing magnetic North, then East, South and West (point k at 90 k
  * degrees), and each point is the mean of a still second or two. Every
  * mounting turns the points into headings: the right one reads them a quarter
@@ -346,7 +391,6 @@ RB02_CompassFitResult RB02_Compass_LevelForward(const RB02_CompassCal *cal, uint
  * would make the mirrored mounting read the points perfectly: the gyro, which
  * only has to tell a quarter turn right from a left one, rules that out. */
 #define RB02_COMPASS_SWING_POINTS 4
-#define RB02_COMPASS_SWING_MAX_TILT_DEG 10.0f      /* a point taken more tilted is refused */
 #define RB02_COMPASS_SWING_MAX_ERR_DEG 15.0f       /* a point read further off: not this mounting */
 #define RB02_COMPASS_SWING_MAX_DIP_SPREAD_DEG 10.0f /* the dip at each point, within this of their mean */
 #define RB02_COMPASS_SWING_MAX_CENTRE 0.3f         /* the centre may move this much (field = 1) */
@@ -376,6 +420,10 @@ RB02_CompassFitResult RB02_Compass_Swing(const RB02_CompassCal *cal, const RB02_
                                          float dipDeg, RB02_CompassSwingResult *out);
 RB02_CompassFitResult RB02_CompassCollector_FitLevel(const RB02_CompassCollector *col, const float *headings,
                                                      RB02_CompassCal *out, uint8_t *mounting, float *residualPct);
+/* The aircraft turn's fit of a collection (StartLevel), with the coverage check */
+RB02_CompassFitResult RB02_CompassCollector_FitTurn(const RB02_CompassCollector *col, const RB02_CompassCal *shape,
+                                                    const float *headings, float dipDeg, bool mirrored,
+                                                    RB02_CompassCal *out, float *residualPct);
 const char *RB02_Compass_FitName(RB02_CompassFitResult r);
 
 #endif

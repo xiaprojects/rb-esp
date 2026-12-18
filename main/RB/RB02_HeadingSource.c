@@ -63,23 +63,41 @@ void RB02_HeadingSource_Init(RB02_HeadingSource *s, bool magBuilt, uint8_t store
     }
 }
 
+void RB02_HeadingSource_WithoutGps(RB02_HeadingSource *s)
+{
+    s->noGps = true;
+    if (s->mode == RB02_HDG_SRC_TRK)
+        s->mode = s->magBuilt ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_GYR;
+}
+
+static void enter_gyro(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
+{
+    s->mode = RB02_HDG_SRC_GYR;
+    /* Continue from what the pilot was looking at: no jump */
+    if (s->haveLastShown)
+        s->gyroCorrection = wrap180(lroundf((float)s->lastShown - in->gyroYaw));
+}
+
 RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
 {
     s->chosen = true;
     switch (s->mode)
     {
     case RB02_HDG_SRC_MAG:
-        s->mode = RB02_HDG_SRC_TRK;
+        if (s->noGps)
+            enter_gyro(s, in);
+        else
+            s->mode = RB02_HDG_SRC_TRK;
         break;
     case RB02_HDG_SRC_TRK:
-        s->mode = RB02_HDG_SRC_GYR;
-        /* Continue from what the pilot was looking at: no jump */
-        if (s->haveLastShown)
-            s->gyroCorrection = wrap180(lroundf((float)s->lastShown - in->gyroYaw));
+        enter_gyro(s, in);
         break;
     case RB02_HDG_SRC_GYR:
     default:
-        s->mode = s->magBuilt ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_TRK;
+        if (s->magBuilt)
+            s->mode = RB02_HDG_SRC_MAG;
+        else if (!s->noGps)
+            s->mode = RB02_HDG_SRC_TRK;
         break;
     }
     return s->mode;

@@ -70,6 +70,9 @@ static volatile uint32_t pendingFilter = 0; /* level + 1; 0: none pending */
 static RB02_CompassCalState calState = RB02_COMPASS_CAL_IDLE;
 static bool calGround = false; /* no GPS speed check for this calibration */
 static bool calLevel = false;  /* a level calibration */
+static bool calTurn = false;   /* an aircraft turn */
+static bool turnRefused = false;
+static float turnPitch, turnRoll; /* the attitude the turn started in */
 static uint32_t calTilted = 0;
 static uint8_t fitMounting = 0;
 /* Level calibration, second step: rocking the unit to find which way is forward */
@@ -117,7 +120,7 @@ static float gps_track(void)
 }
 
 /* The collected samples on the USB console when a fit completes, for support:
- * MAGCAL,BEGIN,<ground>,<count>,<result>,<residual>,<offset x y z>,<scale x y z>,<LEVEL|3D>,<mounting found: level>
+ * MAGCAL,BEGIN,<ground>,<count>,<result>,<residual>,<offset x y z>,<scale x y z>,<LEVEL|TURN|3D>,<mounting found: level>
  * MAGCAL,<i>,<x>,<y>,<z>,<gyro heading>,<pitch>,<roll>   (raw uT, chip frame)
  * MAGCAL,END
  * Only with a host on the port: without one each write waits for its timeout. */
@@ -129,7 +132,7 @@ static void dump_samples(void)
 #endif
     printf("MAGCAL,BEGIN,%d,%u,%s,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%s,%s\n", calGround ? 1 : 0,
            collector.count, RB02_Compass_FitName(fitResult), fitResidual, fitCal.offset[0], fitCal.offset[1],
-           fitCal.offset[2], fitCal.scale[0], fitCal.scale[1], fitCal.scale[2], calLevel ? "LEVEL" : "3D",
+           fitCal.offset[2], fitCal.scale[0], fitCal.scale[1], fitCal.scale[2], calLevel ? "LEVEL" : calTurn ? "TURN" : "3D",
            calLevel ? RB02_Compass_MountName(fitMounting) : "");
     for (uint16_t i = 0; i < collector.count; i++)
         printf("MAGCAL,%u,%.2f,%.2f,%.2f,%.1f,%.1f,%.1f\n", i, collectorBuffer[i][0], collectorBuffer[i][1],
@@ -166,7 +169,7 @@ static void swing_finish(void)
 static void swing_sample(const float raw[3])
 {
     float gyro = -AttitudeYaw;
-    if (fabsf(AttitudePitch) > RB02_COMPASS_SWING_MAX_TILT_DEG || fabsf(AttitudeRoll) > RB02_COMPASS_SWING_MAX_TILT_DEG)
+    if (!RB02_Compass_GroundAttitudeOk(AttitudePitch, AttitudeRoll))
         swingHold = RB02_COMPASS_SWING_HOLD_TILTED;
     else if (fabsf(RB02_Compass_DiffDeg(gyro, swingGyro0)) > RB02_COMPASS_SWING_MAX_TURN_DEG)
         swingHold = RB02_COMPASS_SWING_HOLD_MOVED;
@@ -297,15 +300,29 @@ static void execute_commands(void)
         return;
     bool save = false;
 
-    if (cmds & (RB02_COMPASS_CMD_CAL_START | RB02_COMPASS_CMD_CAL_START_GROUND | RB02_COMPASS_CMD_CAL_START_LEVEL))
+    if (cmds & RB02_COMPASS_CMD_CAL_START_TURN)
     {
+        /* The shape comes from a 3D calibration: one turn cannot give it */
+        swingRefused = false;
+        turnRefused = !settings.cal.valid || settings.calLevel;
+        if (turnRefused || calState != RB02_COMPASS_CAL_IDLE)
+            cmds &= ~(uint32_t)RB02_COMPASS_CMD_CAL_START_TURN;
+    }
+    if (cmds & (RB02_COMPASS_CMD_CAL_START | RB02_COMPASS_CMD_CAL_START_GROUND | RB02_COMPASS_CMD_CAL_START_LEVEL |
+                RB02_COMPASS_CMD_CAL_START_TURN))
+    {
+        swingRefused = false;
+        turnRefused = false;
         calLevel = (cmds & RB02_COMPASS_CMD_CAL_START_LEVEL) != 0;
         levelRocking = false;
         rockCount = 0;
-        calGround = calLevel || (cmds & RB02_COMPASS_CMD_CAL_START_GROUND) != 0;
+        calTurn = !calLevel && (cmds & RB02_COMPASS_CMD_CAL_START_TURN) != 0;
+        turnPitch = AttitudePitch;
+        turnRoll = AttitudeRoll;
+        calGround = calLevel || calTurn || (cmds & RB02_COMPASS_CMD_CAL_START_GROUND) != 0;
         calTilted = 0;
         calSwing = false;
-        if (calLevel)
+        if (calLevel || calTurn)
             RB02_CompassCollector_StartLevel(&collector, collectorBuffer, RB02_COMPASS_CAL_MAX_SAMPLES);
         else
             RB02_CompassCollector_Start(&collector, collectorBuffer, RB02_COMPASS_CAL_MAX_SAMPLES);
@@ -318,10 +335,12 @@ static void execute_commands(void)
     {
         /* The points are read through the calibration: a 3D one, the vertical axis included */
         swingRefused = !settings.cal.valid || settings.calLevel;
+        turnRefused = false;
         if (!swingRefused)
         {
             calSwing = true;
             calLevel = false;
+            calTurn = false;
             calGround = true;
             memset(swingPoints, 0, sizeof(swingPoints));
             swingNext = 0;
@@ -485,6 +504,7 @@ static void publish(const float raw[3], bool haveRaw)
     snapshot.settings = settings;
     snapshot.valid = compass.valid;
     snapshot.heading = compass.heading;
+    memcpy(snapshot.body, compass.body, sizeof(snapshot.body));
     snapshot.pitch = AttitudePitch;
     snapshot.roll = AttitudeRoll;
     snapshot.gateDrops = compass.gateDrops;
@@ -492,6 +512,8 @@ static void publish(const float raw[3], bool haveRaw)
     snapshot.calState = calState;
     snapshot.calGround = calGround;
     snapshot.calLevel = calLevel;
+    snapshot.calTurn = calTurn;
+    snapshot.turnRefused = turnRefused;
     snapshot.calTilted = calTilted;
     snapshot.fitMounting = fitMounting;
     snapshot.calRocking = levelRocking;
@@ -577,7 +599,17 @@ void RB02_CompassService_Loop(void)
         if (compass.lastGate == RB02_COMPASS_GATE_OK)
         {
             bool stored = false;
-            if (!calLevel)
+            if (calTurn)
+            {
+                /* Any attitude the aircraft stands in, but the same all the way round */
+                if (!RB02_Compass_GroundAttitudeOk(AttitudePitch, AttitudeRoll) ||
+                    fabsf(AttitudePitch - turnPitch) > RB02_COMPASS_TURN_ATTITUDE_TOL_DEG ||
+                    fabsf(AttitudeRoll - turnRoll) > RB02_COMPASS_TURN_ATTITUDE_TOL_DEG)
+                    calTilted++;
+                else
+                    stored = RB02_CompassCollector_Add(&collector, raw, -AttitudeYaw, AttitudeRoll, true);
+            }
+            else if (!calLevel)
                 stored = RB02_CompassCollector_Add(&collector, raw, -AttitudeYaw, AttitudeRoll,
                                                    calGround || gps_speed_over(RB02_COMPASS_CAL_MIN_SPEED_KMH));
             else if (fabsf(AttitudeRoll) >= RB02_COMPASS_LEVEL_MAX_TILT_DEG ||
@@ -599,6 +631,10 @@ void RB02_CompassService_Loop(void)
             if (calLevel)
                 fitResult = RB02_CompassCollector_FitLevel(&collector, headingBuffer, &fitCal, &fitMounting,
                                                            &fitResidual);
+            else if (calTurn)
+                fitResult = RB02_CompassCollector_FitTurn(&collector, &settings.cal, headingBuffer, settings.dipDeg,
+                                                          settings.mounting >= RB02_COMPASS_ROTATIONS, &fitCal,
+                                                          &fitResidual);
             else
                 fitResult = RB02_CompassCollector_Fit(&collector, &fitCal, &fitResidual);
             calState = fitResult == RB02_COMPASS_FIT_OK ? RB02_COMPASS_CAL_FIT_READY : RB02_COMPASS_CAL_FIT_REJECTED;
@@ -622,6 +658,20 @@ void RB02_CompassService_Snapshot(RB02_CompassSnapshot *out)
     portENTER_CRITICAL(&snapshotMux);
     *out = snapshot;
     portEXIT_CRITICAL(&snapshotMux);
+}
+
+bool RB02_CompassService_Field(float fieldUt[3], float *heading)
+{
+    portENTER_CRITICAL(&snapshotMux);
+    bool valid = snapshot.chipPresent && snapshot.settings.cal.valid && snapshot.valid;
+    if (valid)
+    {
+        for (int k = 0; k < 3; k++)
+            fieldUt[k] = snapshot.body[k] * RB02_COMPASS_NOMINAL_FIELD_UT;
+        *heading = snapshot.heading;
+    }
+    portEXIT_CRITICAL(&snapshotMux);
+    return valid;
 }
 
 void RB02_CompassService_Command(RB02_CompassCommand cmd)

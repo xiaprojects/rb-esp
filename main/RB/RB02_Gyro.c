@@ -118,6 +118,9 @@ lv_obj_t *RB02_Gyro_CreateScreen(lv_obj_t *parent)
 #endif
         RB02_HeadingSource_Init(&singletonConfig()->ui.Gyro.headingSource, magBuilt,
                                 RB02_CompassStore_LoadHeadingSource(), magAtBoot);
+#ifndef RB_ENABLE_GPS
+        RB02_HeadingSource_WithoutGps(&singletonConfig()->ui.Gyro.headingSource);
+#endif
         singletonConfig()->ui.Gyro.headingSource.gyroCorrection = singletonConfig()->ui.Gyro.AttitudeYawCorrection;
     }
 

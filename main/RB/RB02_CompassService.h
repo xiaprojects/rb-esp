@@ -57,7 +57,7 @@ typedef enum
 typedef enum
 {
     RB02_COMPASS_SWING_HOLD_NONE = 0,
-    RB02_COMPASS_SWING_HOLD_TILTED, /* the last point was refused: more than RB02_COMPASS_SWING_MAX_TILT_DEG */
+    RB02_COMPASS_SWING_HOLD_TILTED, /* the last point was refused: not RB02_Compass_GroundAttitudeOk() */
     RB02_COMPASS_SWING_HOLD_MOVED,  /* ... the unit turned while held */
 } RB02_CompassSwingHold;
 
@@ -85,6 +85,8 @@ typedef enum
      * the result stores the mounting and the offset */
     RB02_COMPASS_CMD_SWING_START = 1u << 17,
     RB02_COMPASS_CMD_SWING_MARK = 1u << 18,
+    /* One full turn of the aircraft on its wheels: RB02_Compass_FitTurn(). Needs a 3D calibration */
+    RB02_COMPASS_CMD_CAL_START_TURN = 1u << 19,
 } RB02_CompassCommand;
 
 typedef enum
@@ -113,6 +115,7 @@ typedef struct
     /* Heading */
     bool valid;
     float heading;
+    float body[3]; /* calibrated field, unit vector, body FRD; valid with the heading */
     float pitch;
     float roll;
     uint32_t gateDrops;
@@ -121,7 +124,9 @@ typedef struct
     RB02_CompassCalState calState;
     bool calGround; /* the calibration in progress (or its fit) is a ground one */
     bool calLevel;  /* ... a level one */
-    uint32_t calTilted; /* level: samples refused for bank or pitch */
+    bool calTurn;   /* ... an aircraft turn */
+    bool turnRefused;   /* the last AIRCRAFT TURN: no 3D calibration */
+    uint32_t calTilted; /* level, aircraft turn: samples refused for bank or pitch */
     uint8_t fitMounting; /* the mounting the level fit found */
     bool calRocking;     /* level: the turn is done, now the rocking step */
     uint16_t rockCount;  /* ... tilted samples so far, of RB02_COMPASS_LEVEL_TILT_SAMPLES */
@@ -151,6 +156,12 @@ typedef struct
 void RB02_CompassService_Init(void);
 void RB02_CompassService_Loop(void);
 void RB02_CompassService_Snapshot(RB02_CompassSnapshot *out);
+/* For $RBATT fields 13-16: the calibrated field in body FRD scaled to
+ * RB02_COMPASS_NOMINAL_FIELD_UT, and the magnetic heading. false, nothing
+ * written, while the TRK screen's MAG would show no heading: no chip, no
+ * calibration, or a disturbed stretch over 1 s. */
+#define RB02_COMPASS_NOMINAL_FIELD_UT 50.0f
+bool RB02_CompassService_Field(float fieldUt[3], float *heading);
 void RB02_CompassService_Command(RB02_CompassCommand cmd);
 /* Settings -> Compass filtering: 0 none .. RB02_COMPASS_FILTER_MAX, applied and saved by the loop */
 void RB02_CompassService_SetFilter(uint8_t level);
