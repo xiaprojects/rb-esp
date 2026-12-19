@@ -1,4 +1,11 @@
 dependencies:
   idf: '>=4.4'
   lvgl/lvgl: ~8.4.0
-
+  waveshare/esp_lcd_st7703:
+    version: "2.0.0"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_lcd_jd9365:
+    version: "2.0.2"
+    rules:
+      - if: "target == esp32p4"

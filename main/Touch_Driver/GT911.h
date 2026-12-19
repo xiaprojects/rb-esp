@@ -67,6 +67,10 @@ esp_err_t esp_lcd_touch_new_i2c_gt911(const esp_lcd_panel_io_handle_t io, const 
 // ESP32-S3-Touch-LCD-4: TP_INT and TP_RST are on the CH32V003 (EXIO2, EXIO1), not on the ESP32: the touch is polled
 #define I2C_Touch_INT_IO            -1
 #define I2C_Touch_RST_IO            -1
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+// ESP32-P4-WIFI6-Touch-LCD-4B: INT is not connected and RST left alone as Waveshare does, the touch is polled
+#define I2C_Touch_INT_IO            -1
+#define I2C_Touch_RST_IO            -1
 #else
 #define I2C_Touch_INT_IO            16         /*!< GPIO number used for I2C master data  */
 #define I2C_Touch_RST_IO            -1         /*!< GPIO number used for I2C master clock */

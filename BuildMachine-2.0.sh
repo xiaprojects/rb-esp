@@ -4,6 +4,9 @@
 # Builds every distribution firmware variant for each LCD pixel clock and
 # merges bootloader, partition table and app into one flashable image:
 #   build/RB-<version>/pixelclock-<MHz>/<prefix><version>-<template>.bin
+# Panels without a pixel clock go straight into build/RB-<version>/. Templates
+# ending in P4 are for the ESP32-P4: built in build/esp32p4 with an sdkconfig of
+# their own, so the ESP32-S3 build and sdkconfig are left alone.
 #
 # Usage: ./BuildMachine-2.0.sh [PATTERN...]
 #   PATTERN       optional shell globs; only variants whose <prefix><template>
@@ -78,6 +81,9 @@ selected() {
 build() {
   local TEMPLATE=$1 SOURCE_PREFIX=$2 OUT_PREFIX=$3 IDF_MODE=$4 PIXEL_CLOCK=${5:-}
   local OUTDIR="build/RB-$VERSION" OUTFILE SOURCE
+  local CHIP=esp32s3 BUILD_DIR=build BOOTLOADER_OFFSET=0x0000 FLASH_SIZE=16MB
+  # JOINED_DISCORD lifts the compile guard in main/RB/RB02.h (see main/CMakeLists.txt)
+  local IDF_ARGS=(-DJOINED_DISCORD=1)
 
   selected "$OUT_PREFIX$TEMPLATE" || return 0
 
@@ -101,6 +107,15 @@ build() {
     return 0
   fi
 
+  if [[ $TEMPLATE == *P4 ]]; then
+    CHIP=esp32p4 BUILD_DIR=build/esp32p4 BOOTLOADER_OFFSET=0x2000 FLASH_SIZE=32MB
+    IDF_ARGS+=(-B "$BUILD_DIR" -DIDF_TARGET=esp32p4 -DSDKCONFIG="$PWD/$BUILD_DIR/sdkconfig")
+    # Generated from the defaults: make it again when they change
+    if [ sdkconfig.defaults -nt "$BUILD_DIR/sdkconfig" ] || [ sdkconfig.defaults.esp32p4 -nt "$BUILD_DIR/sdkconfig" ]; then
+      rm -f "$BUILD_DIR/sdkconfig"
+    fi
+  fi
+
   cp "$SOURCE" "$HEADER"
   {
     echo
@@ -115,18 +130,26 @@ build() {
   else
     echo "[INFO] Running idf.py $IDF_MODE for $TEMPLATE"
   fi
-  # JOINED_DISCORD lifts the compile guard in main/RB/RB02.h (see main/CMakeLists.txt)
-  if ! idf.py -DJOINED_DISCORD=1 "$IDF_MODE"; then
+  # idf.py app only rebuilds the application; the merge also needs the other two
+  if ! (
+    # An IDF_TARGET of the caller's shell would contradict -DIDF_TARGET
+    [ "$CHIP" = esp32s3 ] || export IDF_TARGET="$CHIP"
+    if [ "$CHIP" != esp32s3 ] || [ ! -f "$BUILD_DIR/bootloader/bootloader.bin" ] || [ ! -f "$BUILD_DIR/partition_table/partition-table.bin" ]; then
+      echo "[INFO] Building bootloader and partition table"
+      idf.py "${IDF_ARGS[@]}" bootloader partition-table || exit 1
+    fi
+    idf.py "${IDF_ARGS[@]}" "$IDF_MODE"
+  ); then
     echo "[ERROR] idf.py failed for $TEMPLATE"
     FAILED+=("$OUTFILE")
     return 1
   fi
 
   mkdir -p "$OUTDIR"
-  "$ESPTOOL" --chip esp32s3 merge_bin -o "$OUTFILE" --flash_mode dio --flash_freq 80m --flash_size 16MB \
-    0x0000 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/rb_project.bin
+  "$ESPTOOL" --chip "$CHIP" merge_bin -o "$OUTFILE" --flash_mode dio --flash_freq 80m --flash_size "$FLASH_SIZE" \
+    "$BOOTLOADER_OFFSET" "$BUILD_DIR/bootloader/bootloader.bin" 0x8000 "$BUILD_DIR/partition_table/partition-table.bin" 0x10000 "$BUILD_DIR/rb_project.bin"
   local MERGE_STATUS=$?
-  rm -f build/rb_project.bin
+  rm -f "$BUILD_DIR/rb_project.bin"
 
   # Verify the output file was created and is non-zero; drop partial output
   # so the next run does not skip it
@@ -137,14 +160,6 @@ build() {
     return 1
   fi
 }
-
-# idf.py app only rebuilds the application; the merge also needs these
-if [ -z "$LIST_ONLY" ]; then
-  if [ ! -f build/bootloader/bootloader.bin ] || [ ! -f build/partition_table/partition-table.bin ]; then
-    echo "[INFO] Building bootloader and partition table"
-    idf.py -DJOINED_DISCORD=1 bootloader partition-table || exit 1
-  fi
-fi
 
 T=main/RB/BuildMachine-Template-
 for P in $PIXEL_CLOCKS; do
@@ -247,6 +262,19 @@ build TOUCH-30hz-EMS-USB-3.5 "${T}RB-04-" "RB-04-" app
 build TOUCH-30hz-GPS-3.5 "${T}RB-02-" "RB-02-" app
 build TOUCH-30hz-USB-3.5 "${T}RB-02-" "RB-02-" app
 build TOUCH-30hz-USB-3.5 "${T}RB-09-" "RB-09-" app
+
+# 4" 720x720 MIPI-DSI on an ESP32-P4 (RB_02_DISPLAY_40P4): ESP32-P4-WIFI6-Touch-LCD-4B and
+# ESP32-P4-86-Panel-ETH-2RO. No pixel clock. These images are for chip revisions 1.x only
+# (sdkconfig.defaults.esp32p4). Flash the merged image at 0x0, as the others.
+echo "[INFO] ===== Building for 4\" ESP32-P4 (no pixel clock) ====="
+# Only the variants fed over USB: the ESP32-P4 has no Bluetooth of its own (BT, TRAFFIC and
+# TRAFFICDIAG), and the UART pins are the SD card here (GPS, GPSDIAG and LIGHT).
+build DIAG-TOUCH-DEBUG-4.0P4 "$T" "" app
+build TOUCH-30hz-USB-4.0P4 "${T}RB-07-" "RB-07-" app
+build TOUCH-30hz-TRAFFIC-WIRED-USB-4.0P4 "${T}RB-05-" "RB-05-" app
+build TOUCH-30hz-EMS-USB-4.0P4 "${T}RB-04-" "RB-04-" app
+build TOUCH-30hz-USB-4.0P4 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-USB-4.0P4 "${T}RB-09-" "RB-09-" app
 
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "[ERROR] ${#FAILED[@]} build(s) failed:"

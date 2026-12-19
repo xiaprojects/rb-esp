@@ -358,6 +358,9 @@ static void flush_callback(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t
     const int y2 = y1 + lv_area_get_height(area) / 3 * 2;
     RB_PanelScale_Shrink(px, lv_area_get_width(area), lv_area_get_height(area));
     esp_err_t err = esp_lcd_panel_draw_bitmap(panel_handle, x1, y1, x2, y2, color_map);
+#elif LVGL_PORT_DSI_PANEL
+    (void)panel_handle;
+    esp_err_t err = LCD_FlushEnlarged(area, px);
 #else
     const uint32_t count = lv_area_get_size(area);
     for (uint32_t i = 0; i < count; i++) {
@@ -510,6 +513,12 @@ static void touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data)
 
     /* Read data from touch controller */
     bool touchpad_pressed = esp_lcd_touch_get_coordinates(tp, &touchpad_x, &touchpad_y, NULL, &touchpad_cnt, 1); // Get touch coordinates
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+    if (touchpad_pressed && touchpad_cnt > 0) {
+        touchpad_x = LV_MIN(touchpad_x * 2 / 3, RB_SCREEN_WIDTH - 1);
+        touchpad_y = LV_MIN(touchpad_y * 2 / 3, RB_SCREEN_HEIGHT - 1);
+    }
+#endif
     if (touchpad_pressed && touchpad_cnt > 0) {
         if(touchpad_x > RB_TOUCH_WORKAROUND_MAX_X){
             /*

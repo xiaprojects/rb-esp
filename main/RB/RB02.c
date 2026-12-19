@@ -4811,7 +4811,8 @@ static void Onboard_create_Clock(lv_obj_t *parent)
   lv_obj_add_event_cb(parent, speedBgClicked, LV_EVENT_CLICKED, NULL);
 
   // 1.1.9 Remove scrolling for Turbolence touch screen
-  lv_obj_add_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_clear_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
 }
 #endif
 
@@ -5102,6 +5103,11 @@ static void Onboard_create_Speed(lv_obj_t *parent)
   }
 
   lv_obj_add_event_cb(parent, speedBgClicked, LV_EVENT_CLICKED, NULL);
+
+  // 1.1.9 Remove scrolling for Turbolence touch screen: no Onboard_create_Base() here to do it,
+  // and the rotated arcs and needle reach beyond the tab
+  lv_obj_set_scrollbar_mode(parent, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_clear_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
 }
 #endif
 

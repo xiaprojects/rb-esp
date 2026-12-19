@@ -1,5 +1,8 @@
 #include "SD_MMC.h"
 #include "esp_idf_version.h"
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+#include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#endif
 
 #define EXAMPLE_MAX_CHAR_SIZE    64
 #define MOUNT_POINT "/sdcard"
@@ -90,6 +93,23 @@ void SD_Init(void)
     // For setting a specific frequency, use host.max_freq_khz (range 400kHz - 20MHz for SDSPI)
     // Example: for fixed frequency of 10MHz, use host.max_freq_khz = 10000;
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+    mount_config.format_if_mount_failed = false; // new board: never erase a card over a driver fault
+    host.slot = SDMMC_HOST_SLOT_0;
+    gpio_set_level(SD_PIN_POWER, 0);
+    gpio_set_direction(SD_PIN_POWER, GPIO_MODE_OUTPUT);
+    sd_pwr_ctrl_ldo_config_t ldo_config = {
+        .ldo_chan_id = 4,
+    };
+    sd_pwr_ctrl_handle_t pwr_ctrl_handle = NULL;
+    ret = sd_pwr_ctrl_new_on_chip_ldo(&ldo_config, &pwr_ctrl_handle);
+    if (ret != ESP_OK)
+    {
+        ESP_LOGE(SD_TAG, "No power for the SD card (%s)", esp_err_to_name(ret));
+        return;
+    }
+    host.pwr_ctrl_handle = pwr_ctrl_handle;
+#endif
 
     SD_Card_D3_EN();
 

@@ -44,6 +44,7 @@
 #define RB_02_DISPLAY_2834 29
 #define RB_02_DISPLAY_40 40
 #define RB_02_DISPLAY_35 35
+#define RB_02_DISPLAY_40P4 41 // 4" 720x720 on an ESP32-P4
 
 
 
@@ -86,6 +87,13 @@
 #if !RB_35_PANEL_ROTATE_180
 #define RB_IMU_ROTATED_180 1
 #endif
+#endif
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+// ESP32-P4-WIFI6-Touch-LCD-4B and ESP32-P4-86-Panel-ETH-2RO (ESP32-P4, 720x720): the 480x480 screens
+// enlarged 1.5 times, so they fill the glass. The 86 panel has two relays on GPIO32 and GPIO46, active
+// high: never use those pins.
+#define RB_02_DISPLAY_IS_SQUARE 1
 #endif
 
 #ifndef RB_PRODUCT_LINE

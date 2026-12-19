@@ -2,6 +2,9 @@
 /*****************************************************  Operation register REG   ****************************************************/   
 uint8_t Read_REG(uint8_t REG)                                // Read the value of the TCA9554PWR register REG
 {
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+    return 0xFF; // LCD-4B: no expander, and every Set_EXIO() comes through here and Write_REG()
+#endif
     uint8_t bitsStatus = 0;                                                             
     i2c_cmd_handle_t cmd = i2c_cmd_link_create();     
     i2c_master_start(cmd);                                                             
@@ -17,6 +20,9 @@ uint8_t Read_REG(uint8_t REG)                                // Read the value o
 }
 void Write_REG(uint8_t REG,uint8_t Data)                    // Write Data to the REG register of the TCA9554PWR
 {
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+    return;
+#endif
     i2c_cmd_handle_t cmd = i2c_cmd_link_create();           
     i2c_master_start(cmd);                                             
     i2c_master_write_byte(cmd, (TCA9554_ADDRESS << 1) | I2C_MASTER_WRITE, true);    

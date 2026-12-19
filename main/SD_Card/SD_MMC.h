@@ -27,6 +27,12 @@
 #define CONFIG_EXAMPLE_PIN_CLK  11
 #define CONFIG_EXAMPLE_PIN_CMD  10
 #define CONFIG_EXAMPLE_PIN_D0   9
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+// ESP32-P4-WIFI6-Touch-LCD-4B: SDMMC slot 0, pins powered by the internal LDO channel 4
+#define CONFIG_EXAMPLE_PIN_CLK  43
+#define CONFIG_EXAMPLE_PIN_CMD  44
+#define CONFIG_EXAMPLE_PIN_D0   39
+#define SD_PIN_POWER            45  // low = card powered
 #else
 #define CONFIG_EXAMPLE_PIN_CLK  2
 #define CONFIG_EXAMPLE_PIN_CMD  1

@@ -72,6 +72,12 @@
 #include "GT911.h"
 #endif
 #endif
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+// ESP32-P4-WIFI6-Touch-LCD-4B
+#ifdef RB_02_DISPLAY_TOUCH
+#include "GT911.h"
+#endif
+#endif
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
 // ESP32-S3-Touch-LCD-3.5
 #ifdef RB_02_DISPLAY_TOUCH

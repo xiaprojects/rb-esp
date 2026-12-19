@@ -1,30 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
 
-
-#Here we include only components required by target esp32p4.
-if(IDF_TARGET STREQUAL "esp32p4")
-    set(EXTRA_COMPONENT_DIRS
-    "${CMAKE_SOURCE_DIR}/esp32p4_components"
-    ./esp32p4_components/bsp_extra
-    )
-
-    set(SRCS "")
-
-    set(INCLUDE_DIRS "")
-    list(APPEND INCLUDE_DIRS "include")
-
-    list(APPEND SRCS
-        "src/bsp_board_extra.c"
-    )
-
-    foreach(SRC_DIR IN LISTS SRC_DIRS)
-        file(GLOB_RECURSE SRC ${SRC_DIR}/*.c)
-        list(APPEND SRCS ${SRC})
-        list(APPEND INCLUDE_DIRS ${SRC_DIR}/include)
-    endforeach()
-
-endif()
-
 #Here we manage sdk configs with a shared configuration and one specific per target.
 set(SDKCONFIG_DEFAULTS
   "${CMAKE_SOURCE_DIR}/sdkconfig.defaults"
@@ -40,4 +15,9 @@ endif()
 
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+
+# A lock file holds one chip: keep the ESP32-P4's apart from the ESP32-S3's dependencies.lock
+if(IDF_TARGET STREQUAL "esp32p4")
+  idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_BINARY_DIR}/dependencies.lock")
+endif()
 project(rb_project)

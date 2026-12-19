@@ -54,6 +54,11 @@
 #define I2C_Extern_SCL_IO            7         /*!< GPIO number used for I2C master clock */
 #define I2C_Extern_SDA_IO            8         /*!< GPIO number used for I2C master data  */
 
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+// Waveshare ESP32-P4-WIFI6-Touch-LCD-4B
+#define I2C_Extern_SCL_IO            8         /*!< GPIO number used for I2C master clock */
+#define I2C_Extern_SDA_IO            7         /*!< GPIO number used for I2C master data  */
+
 #else
 #define I2C_Extern_SCL_IO            7         /*!< GPIO number used for I2C master clock */
 #define I2C_Extern_SDA_IO            15         /*!< GPIO number used for I2C master data  */

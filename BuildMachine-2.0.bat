@@ -37,17 +37,33 @@ if not exist "%SOURCE%" (
   endlocal & goto :eof
 )
 
+rem Templates ending in P4 are for the ESP32-P4: own build folder and sdkconfig
+set "CHIP=esp32s3"
+set "BUILD_DIR=build"
+set "BOOTLOADER_OFFSET=0x0000"
+set "FLASH_SIZE=16MB"
+set "IDF_ARGS=-DJOINED_DISCORD=1"
+if /I "%TEMPLATE:~-2%"=="P4" (
+  set "CHIP=esp32p4"
+  set "BUILD_DIR=build\esp32p4"
+  set "BOOTLOADER_OFFSET=0x2000"
+  set "FLASH_SIZE=32MB"
+  set "IDF_TARGET=esp32p4"
+  set "IDF_ARGS=-B build/esp32p4 -DIDF_TARGET=esp32p4 -DSDKCONFIG=build/esp32p4/sdkconfig -DJOINED_DISCORD=1"
+  set "IDF_MODE=bootloader partition-table %IDF_MODE%"
+)
+
 copy /Y "%SOURCE%" "main\RB\BuildMachine.h" >nul
 echo #define RB_VERSION "%VERSION%" >> "main\RB\BuildMachine.h"
 if defined PIXEL_CLOCK (
   echo #define EXAMPLE_LCD_PIXEL_CLOCK_MHZ %PIXEL_CLOCK% >> "main\RB\BuildMachine.h"
 )
 if defined PIXEL_CLOCK (
-  echo [INFO] Running idf.py -DJOINED_DISCORD=1 %IDF_MODE% for %TEMPLATE% (PIXEL_CLOCK=%PIXEL_CLOCK%)
+  echo [INFO] Running idf.py %IDF_ARGS% %IDF_MODE% for %TEMPLATE% (PIXEL_CLOCK=%PIXEL_CLOCK%)
 ) else (
-  echo [INFO] Running idf.py -DJOINED_DISCORD=1 %IDF_MODE% for %TEMPLATE%
+  echo [INFO] Running idf.py %IDF_ARGS% %IDF_MODE% for %TEMPLATE%
 )
-idf.py -DJOINED_DISCORD=1 %IDF_MODE%
+idf.py %IDF_ARGS% %IDF_MODE%
 if errorlevel 1 (
   echo [ERROR] idf.py failed for %TEMPLATE%
   endlocal & goto :eof
@@ -59,9 +75,9 @@ if defined PIXEL_CLOCK (
 )
 if not exist "%OUTDIR%" md "%OUTDIR%"
 set "OUTFILE=%OUTDIR%\%OUT_PREFIX%%VERSION%-%TEMPLATE%.bin"
-esptool --chip esp32s3 merge_bin -o "%OUTFILE%" --flash_mode dio --flash_freq 80m --flash_size 16MB ^
-  0x0000 .\build\bootloader\bootloader.bin 0x8000 .\build\partition_table\partition-table.bin 0x10000 .\build\rb_project.bin
-if exist ".\build\rb_project.bin" del /Q ".\build\rb_project.bin"
+esptool --chip %CHIP% merge_bin -o "%OUTFILE%" --flash_mode dio --flash_freq 80m --flash_size %FLASH_SIZE% ^
+  %BOOTLOADER_OFFSET% .\%BUILD_DIR%\bootloader\bootloader.bin 0x8000 .\%BUILD_DIR%\partition_table\partition-table.bin 0x10000 .\%BUILD_DIR%\rb_project.bin
+if exist ".\%BUILD_DIR%\rb_project.bin" del /Q ".\%BUILD_DIR%\rb_project.bin"
 
 rem Verify the output file was created and is non-zero; stop on failure
 if not exist "%OUTFILE%" (
@@ -177,6 +193,18 @@ call :build TOUCH-30hz-EMS-USB-3.5 "main\RB\BuildMachine-Template-RB-04-" "RB-04
 call :build TOUCH-30hz-GPS-3.5 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
 call :build TOUCH-30hz-USB-3.5 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
 call :build TOUCH-30hz-USB-3.5 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app
+
+rem 4in 720x720 on an ESP32-P4 (RB_02_DISPLAY_40P4): ESP32-P4-WIFI6-Touch-LCD-4B and
+rem ESP32-P4-86-Panel-ETH-2RO. No pixel clock; chip revisions 1.x only.
+echo [INFO] ===== Building for 4in ESP32-P4 (no pixel clock) =====
+rem Only the variants fed over USB: the ESP32-P4 has no Bluetooth of its own (BT, TRAFFIC and
+rem TRAFFICDIAG), and the UART pins are the SD card here (GPS, GPSDIAG and LIGHT).
+call :build DIAG-TOUCH-DEBUG-4.0P4 "main\RB\BuildMachine-Template-" "" app
+call :build TOUCH-30hz-USB-4.0P4 "main\RB\BuildMachine-Template-RB-07-" "RB-07-" app
+call :build TOUCH-30hz-TRAFFIC-WIRED-USB-4.0P4 "main\RB\BuildMachine-Template-RB-05-" "RB-05-" app
+call :build TOUCH-30hz-EMS-USB-4.0P4 "main\RB\BuildMachine-Template-RB-04-" "RB-04-" app
+call :build TOUCH-30hz-USB-4.0P4 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
+call :build TOUCH-30hz-USB-4.0P4 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app
 
 echo All builds completed.
 exit /b 0

@@ -39,6 +39,17 @@ float BAT_Get_Volts(void)
     return BAT_analogVolts;
 }
 
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+// Waveshare ESP32-P4-WIFI6-Touch-LCD-4B: no known battery input
+void BAT_Init(void)
+{
+}
+
+float BAT_Get_Volts(void)
+{
+    return BAT_analogVolts;
+}
+
 #elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
 // Waveshare ESP32-S3-Touch-LCD-4: GPIO4 is the microSD D0, the battery is read by the CH32V003 ADC over I2C.
 #include "../EXIO/TCA9554PWR.h"

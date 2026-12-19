@@ -70,6 +70,16 @@
 #define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)
 #define LVGL_PORT_BUFFER_FALLBACK_CAPS  (MALLOC_CAP_SPIRAM)
 #define LVGL_PORT_BUFFER_HEIGHT         (30)    // must be a multiple of 3 (3x3 pixel blocks)
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
+/*
+ * 720x720 MIPI-DSI panel (ESP32-P4-WIFI6-Touch-LCD-4B): the same partial mode. The pixel accelerator (PPA)
+ * enlarges each stripe 3:2 into the frame buffer and calls back (DSI720_40P4.c). Native RGB565, no byte swap.
+ */
+#define LVGL_PORT_QSPI_PANEL            (1)
+#define LVGL_PORT_DSI_PANEL             (1)
+#define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)
+#define LVGL_PORT_BUFFER_FALLBACK_CAPS  (MALLOC_CAP_SPIRAM)
+#define LVGL_PORT_BUFFER_HEIGHT         (60)    // must be even (3:2 enlargement)
 #else
 #define LVGL_PORT_QSPI_PANEL            (0)
 #define CONFIG_EXAMPLE_LVGL_PORT_BUF_PSRAM 1
@@ -82,6 +92,9 @@
 #endif
 #define LVGL_PORT_BUFFER_HEIGHT         (100)
 #endif /* RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17 */
+#ifndef LVGL_PORT_DSI_PANEL
+#define LVGL_PORT_DSI_PANEL             (0)
+#endif
 #ifndef LVGL_PORT_SCALE_3_2
 #define LVGL_PORT_SCALE_3_2             (0)
 #endif

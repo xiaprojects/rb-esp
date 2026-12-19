@@ -248,7 +248,7 @@ static bool touch_gt911_probe(uint8_t address)
     return ret == ESP_OK;
 }
 
-#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40
+#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40 && RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40P4
 /**
  * 1.7.4 ESP32-S3-Touch-LCD-2.8C: TP_RST on the TCA9554 (EXIO2), TP_INT on GPIO16. The GT911 power-on
  * sequence for 0x5D: INT low, RST low > 10 ms, RST high with INT still low > 5 ms, then INT released as
@@ -276,7 +276,7 @@ void Touch_Init(void)
 /********************* Touch *********************/
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
     esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40
+#if RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40 && RB_02_DISPLAY_SIZE != RB_02_DISPLAY_40P4
     touch_gt911_hw_reset();
 #endif
     if (touch_gt911_probe(ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS))
