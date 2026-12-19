@@ -38,20 +38,54 @@
 #include <stdio.h>
 
 /**
+ * The $RBATT body rb_increase_lvgl_tick() sends. As RB-01, a field with no
+ * source is empty and never 0.00, which a reader takes for a measure: a 0.00
+ * compass is north. Field 12, the GPS acceleration Z, never has one; fields
+ * 13-16 only with a calibrated magnetometer that reads well.
+ */
+int RB09_Slave_FormatAttitude(char *buf, size_t size, const RB09_MasterAttitude *att)
+{
+    char compass[64] = ",,,";
+    if (att->compassPresent)
+    {
+        // [0, 360) once rounded to the 2 decimals too
+        float heading = att->compass >= 359.995f ? 0 : att->compass;
+        snprintf(compass, sizeof(compass), "%.2f,%.2f,%.2f,%.2f", att->mag[0], att->mag[1], att->mag[2], heading);
+    }
+    return snprintf(buf, size, "$RBATT,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,,%s,%.2f,%.2f",
+                    att->roll, att->pitch, att->yaw,
+                    att->accel[0], att->accel[1], att->accel[2],
+                    att->gyro[0], att->gyro[1], att->gyro[2],
+                    att->gpsAccel[0], att->gpsAccel[1],
+                    compass,
+                    att->beta,
+                    // 1.7.3 Turn rate for the RB-09 Turn & Slip, appended so older slaves ignore it
+                    att->turnRate);
+}
+
+/**
  * The $RBAIR body rb_increase_lvgl_tick() sends, from the firmware units: Pa,
  * hPa and 0.01 feet/second. Outside the #ifdef so every master compiles it, and
  * the host test checks this sender against the parser below.
- * Temperature, air speed and wind stay empty: the BMP280 sits inside the case,
- * and no template has an air speed or wind source.
+ * Temperature and wind stay empty: the BMP280 sits inside the case, and no
+ * template has a wind source.
+ * 1.7.4 Air speed in km/h, from km/h * 10, when an MS4525DO pitot is live; a
+ * negative iasKmh10 leaves the field empty, so the slave shows GPS speed.
  * QNH carries 5 decimals: RB09_Slave_Loop() snaps it to 0.001 hPa, and with 4 a
  * 1015 hPa setting arrives as 1014.997, which the QNH labels truncate to 1014.
  */
-int RB09_Slave_FormatAir(char *buf, size_t size, int32_t pressurePa, float qnhHpa, int32_t variometer)
+int RB09_Slave_FormatAir(char *buf, size_t size, int32_t pressurePa, float qnhHpa, int32_t variometer, int iasKmh10)
 {
-    return snprintf(buf, size, "$RBAIR,%.4f,%.5f,,%.0f,,,",
+    if (iasKmh10 < 0)
+        return snprintf(buf, size, "$RBAIR,%.4f,%.5f,,%.0f,,,",
+                        pressurePa / 3386.39,
+                        qnhHpa / 33.8639,
+                        variometer * 60.0 / 100.0);
+    return snprintf(buf, size, "$RBAIR,%.4f,%.5f,,%.0f,%.1f,,",
                     pressurePa / 3386.39,
                     qnhHpa / 33.8639,
-                    variometer * 60.0 / 100.0);
+                    variometer * 60.0 / 100.0,
+                    iasKmh10 / 10.0);
 }
 
 /**
@@ -108,20 +142,20 @@ static const RB09_Range RB09_RBATT_RANGE[RB09_RBATT_FIELDS] = {
 RB-09 reads no sensor of its own. RB-Sim on a PC, or an RB-01 USB with the NMEA
 output enabled, streams these over the USB serial port:
 
-$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.04,-3.00*hh
+$RBATT,-12.50,3.25,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,,21.50,-1.25,40.75,268.40,0.04,-3.00*hh
 
 Where, as rb_increase_lvgl_tick() in RB02.c sends it:
 - -12.50, 3.25, 87.10 = Roll, Pitch, Yaw in degrees (AttitudeRoll, AttitudePitch, AttitudeYaw)
 - 0.98, -0.21, 0.05   = Acceleration X Y Z in g, already filtered and panel aligned (AccelFiltered)
 - 0.10, -1.20, 4.80   = Gyro X Y Z in degrees/second (GyroFiltered)
-- 0.00, 0.00, 0.00    = GPS acceleration X Y Z in g fed to the attitude filter
-- 0.00, 0.00, 0.00    = Magnetometer X Y Z in uT, body FRD (X nose, Y right wing,
+- 0.00, 0.00, empty   = GPS acceleration X Y Z in g fed to the attitude filter
+- 21.50, -1.25, 40.75 = Magnetometer X Y Z in uT, body FRD (X nose, Y right wing,
                         Z down), the calibrated direction scaled to the local
                         field. Empty when the master has none
-- 0.00                = Compass in degrees magnetic, [0, 360), tilt compensated.
+- 268.40              = Compass in degrees magnetic, [0, 360), tilt compensated.
                         Empty when the master has none. Fields 13-16 since
-                        RB-01 2026-12; RB-02 1.7.4 and older send the literal
-                        0.00 of this example: see store_compass()
+                        RB-01 2026-12 and RB-02 2026-12-18; before, the RB-02
+                        sent a literal 0.00 in each: see store_compass()
 - 0.04                = Attitude filter beta (AttitudeBalanceAlphaAerobatics)
 - -3.00               = Turn rate in degrees/second (AttitudeYawDegreePerSecond),
                         since 1.7.3. A master that does not send it (RB-Sim, an
@@ -297,8 +331,7 @@ static uint8_t is_fresh(int64_t tick, int64_t now, int64_t timeout)
 /**
  * Fields 13-16 of a valid $RBATT. The vector counts only with all three axes,
  * the compass on its own: RB-01 sends either without the other.
- * Before these fields were defined the RB-02 wrote a literal 0.00 in each
- * (up to 1.7.4). A field vector of exactly 0 is no real field,
+ * Before 2026-12-18 the RB-02 wrote a literal 0.00 in each. A field vector of exactly 0 is no real field,
  * so it is not present, and with it a compass of exactly 0.00, which would
  * otherwise read as a steady magnetic north. A real compass of 0.00 comes with
  * a real vector or with empty vector fields, and is kept.

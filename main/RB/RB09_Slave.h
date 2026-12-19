@@ -37,7 +37,23 @@
 #include "RB02.h"
 
 // Master side, in every build: the $RBAIR body without its checksum
-int RB09_Slave_FormatAir(char *buf, size_t size, int32_t pressurePa, float qnhHpa, int32_t variometer);
+int RB09_Slave_FormatAir(char *buf, size_t size, int32_t pressurePa, float qnhHpa, int32_t variometer, int iasKmh10);
+
+// Master side, in every build: what $RBATT carries, fields in sentence order
+typedef struct
+{
+    float roll, pitch, yaw; // degrees
+    float accel[3];         // g
+    float gyro[3];          // degrees/second
+    float gpsAccel[2];      // g, X and Y: there is no Z
+    uint8_t compassPresent; // 0: mag and compass go out empty
+    float mag[3];           // uT, body FRD, calibrated
+    float compass;          // degrees magnetic
+    float beta;
+    float turnRate;         // degrees/second
+} RB09_MasterAttitude;
+// The $RBATT body without its checksum
+int RB09_Slave_FormatAttitude(char *buf, size_t size, const RB09_MasterAttitude *att);
 
 // Master side, in every build: which sentences rb_increase_lvgl_tick() sends on
 // one 10 Hz tick with the NMEA output on, a mask of RB09_MASTER_SEND_*.
