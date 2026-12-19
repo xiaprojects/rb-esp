@@ -61,6 +61,11 @@ bool example_notify_lvgl_flush_ready(esp_lcd_panel_io_handle_t panel_io, esp_lcd
 // ESP32-S3-Touch-LCD-4
 #include "ST7701S_40.c"
 #endif
+#if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_35
+// ESP32-S3-Touch-LCD-3.5
+#include "../esp_lcd_st7796/esp_lcd_st7796.c"
+#include "ST7796_35.c"
+#endif
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // ESP32-S3-Touch-AMOLED-1.75
 #include "../esp_lcd_co5300/esp_lcd_co5300.c"

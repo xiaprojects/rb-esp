@@ -12,6 +12,8 @@
 #include "CST328.h"
 #elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 #include "CST9217.h"
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+#include "FT6336.h"
 #else
 #include "GT911.h"
 #endif
@@ -58,6 +60,16 @@
 #define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)
 #define LVGL_PORT_BUFFER_FALLBACK_CAPS  (MALLOC_CAP_SPIRAM)
 #define LVGL_PORT_BUFFER_HEIGHT         (40)    // must be even (CO5300 2-pixel area alignment)
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+/*
+ * ST7796 SPI panel (ESP32-S3-Touch-LCD-3.5): its own frame memory too, so the same partial mode as the
+ * QSPI panel above. The stripes are rendered on the 480x480 canvas and reduced 3:2 in the flush.
+ */
+#define LVGL_PORT_QSPI_PANEL            (1)
+#define LVGL_PORT_SCALE_3_2             (1)
+#define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)
+#define LVGL_PORT_BUFFER_FALLBACK_CAPS  (MALLOC_CAP_SPIRAM)
+#define LVGL_PORT_BUFFER_HEIGHT         (30)    // must be a multiple of 3 (3x3 pixel blocks)
 #else
 #define LVGL_PORT_QSPI_PANEL            (0)
 #define CONFIG_EXAMPLE_LVGL_PORT_BUF_PSRAM 1
@@ -70,6 +82,9 @@
 #endif
 #define LVGL_PORT_BUFFER_HEIGHT         (100)
 #endif /* RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17 */
+#ifndef LVGL_PORT_SCALE_3_2
+#define LVGL_PORT_SCALE_3_2             (0)
+#endif
 
 /**
  * Avoid tering related configurations, can be adjusted by users.

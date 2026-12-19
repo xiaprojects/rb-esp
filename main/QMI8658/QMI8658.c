@@ -613,6 +613,11 @@ void getAccelerometer(void)
     Accel.x = Accel.x * accelScales;
     Accel.y = Accel.y * accelScales;
     Accel.z = Accel.z * accelScales;
+#ifdef RB_IMU_ROTATED_180
+    // Chip mounted upside down on the board: X down, Y to the left wing (RB02_Defines.h)
+    Accel.x = -Accel.x;
+    Accel.y = -Accel.y;
+#endif
 
     AccelFilteredWithoutPanelAlignment.x = (FilterMoltiplier * AccelFilteredWithoutPanelAlignment.x + Accel.x) / (FilterMoltiplier + 1.0);
     AccelFilteredWithoutPanelAlignment.y = (FilterMoltiplier * AccelFilteredWithoutPanelAlignment.y + Accel.y) / (FilterMoltiplier + 1.0);
@@ -697,6 +702,10 @@ void getGyroscope(void)
     Gyro.x = Gyro.x * gyroScales;
     Gyro.y = Gyro.y * gyroScales;
     Gyro.z = Gyro.z * gyroScales;
+#ifdef RB_IMU_ROTATED_180
+    Gyro.x = -Gyro.x;
+    Gyro.y = -Gyro.y;
+#endif
 
     // 1.7.4 The previous value is the unaligned one: feeding back the aligned
     // GyroFiltered applied the panel alignment once per sample, so a 5 degree

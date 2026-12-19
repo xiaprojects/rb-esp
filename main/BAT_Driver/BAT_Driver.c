@@ -3,8 +3,8 @@
 
 float BAT_analogVolts = 0;
 
-#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
-// Waveshare AMOLED-1.75: GPIO4 is panel QSPI D0, so there is no battery ADC. The AXP2101 PMU on I2C
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17 || RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+// Waveshare AMOLED-1.75 and LCD-3.5: GPIO4 is panel QSPI D0 / the expander interrupt, so there is no battery ADC. The AXP2101 PMU on I2C
 // provides the battery voltage and owns the charger setup.
 #include "../AXP2101/AXP2101.h"
 

@@ -49,6 +49,11 @@
 #define I2C_Extern_SCL_IO            14        /*!< GPIO number used for I2C master clock */
 #define I2C_Extern_SDA_IO            15        /*!< GPIO number used for I2C master data  */
 
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+// Waveshare ESP32-S3-Touch-LCD-3.5: GPIO15 is the audio word clock
+#define I2C_Extern_SCL_IO            7         /*!< GPIO number used for I2C master clock */
+#define I2C_Extern_SDA_IO            8         /*!< GPIO number used for I2C master data  */
+
 #else
 #define I2C_Extern_SCL_IO            7         /*!< GPIO number used for I2C master clock */
 #define I2C_Extern_SDA_IO            15         /*!< GPIO number used for I2C master data  */

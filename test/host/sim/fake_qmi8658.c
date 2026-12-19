@@ -21,6 +21,13 @@ static void put16(uint8_t reg, int16_t v)
 
 void fake_qmi8658_set_raw(int16_t ax, int16_t ay, int16_t az, int16_t gx, int16_t gy, int16_t gz)
 {
+#ifdef RB_IMU_ROTATED_180
+    /* The board carries the chip turned by 180 degrees around Z */
+    ax = (int16_t)-ax;
+    ay = (int16_t)-ay;
+    gx = (int16_t)-gx;
+    gy = (int16_t)-gy;
+#endif
     put16(QMI8658_AX_L, ax);
     put16(QMI8658_AX_L + 2, ay);
     put16(QMI8658_AX_L + 4, az);

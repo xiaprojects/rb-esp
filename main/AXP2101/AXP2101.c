@@ -31,7 +31,7 @@
 #include "AXP2101.h"
 #include "I2C_Driver.h"
 
-#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17 || RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
 
 static const char *AXP2101_TAG = "AXP2101";
 
@@ -97,11 +97,15 @@ esp_err_t AXP2101_Init(void)
     err |= AXP2101_UpdateReg(AXP2101_REG_ADC_CHANNEL_CTRL, (uint8_t)~0x02, 0x1D);
     // Charger, same masks as XPowersLib
     err |= AXP2101_UpdateReg(AXP2101_REG_IPRECHG_SET, 0xFC, AXP2101_PRECHARGE_50MA);
-    err |= AXP2101_UpdateReg(AXP2101_REG_ICC_CHG_SET, 0xE0, AXP2101_CHG_CUR_400MA);
+    err |= AXP2101_UpdateReg(AXP2101_REG_ICC_CHG_SET, 0xE0, AXP2101_CHG_CUR);
     // XPowersLib setChargerTerminationCurr() reads 0x63 but writes 0x62 (clobbering the CC current):
     // write the termination current to its own register.
     err |= AXP2101_UpdateReg(AXP2101_REG_ITERM_CHG_SET_CTRL, 0xF0, AXP2101_CHG_ITERM_25MA);
-    err |= AXP2101_UpdateReg(AXP2101_REG_CV_CHG_VOL_SET, 0xFC, AXP2101_CHG_VOL_4V2);
+    err |= AXP2101_UpdateReg(AXP2101_REG_CV_CHG_VOL_SET, 0xFC, AXP2101_CHG_VOL);
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+    // DCDC1 (3.3 V) in forced PWM: Waveshare's fix for the flicker of the backlight at low brightness
+    err |= AXP2101_UpdateReg(AXP2101_REG_DC_FORCE_PWM_CTRL, 0xFF, AXP2101_DC1_FORCE_PWM);
+#endif
     if (err != ESP_OK)
     {
         ESP_LOGE(AXP2101_TAG, "Configuration failed");

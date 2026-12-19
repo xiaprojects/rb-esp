@@ -46,7 +46,7 @@ defines `JOINED_DISCORD` directly. Do not remove the guard, and do not edit it o
 ## Build (firmware)
 
 There is no single build. `main/RB/BuildMachine.h` selects the product, display and feature
-set, and 62 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
+set, and 74 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
 The Windows `BuildMachine*.bat` scripts loop over them; on Linux use `BuildMachine-2.0.sh`
 (what CI runs), which takes glob patterns to build a subset:
 
@@ -62,14 +62,15 @@ appends the two defines the templates leave out — both **required**:
 - `RB_VERSION` — `RB02.c` uses it in string concatenation (`"Version " RB_VERSION`), so it
   must be a string literal.
 - `EXAMPLE_LCD_PIXEL_CLOCK_MHZ` (18 / 19 / 20; CI uses 20) — the ST7701S RGB panel drivers
-  (2.1 / 2.8 / 4.0) fail with it undeclared. The 1.7 AMOLED is QSPI and is built without it.
+  (2.1 / 2.8 / 4.0) fail with it undeclared. The 1.7 AMOLED (QSPI) and the 3.5 LCD (SPI) are built
+  without it.
 
 A bare `idf.py app` on a template misses both. The script still rewrites `BuildMachine.h`,
 `sdkconfig` and `build/` in place; to leave the maintainer's tree untouched, rsync it
 (without `build/` and `.git`) to a scratch directory and run the script there.
 
 Template names read `BuildMachine-Template-RB-<line>-<TOUCH|NONTOUCH>-30hz-<features>-<display>.h`,
-e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8 / 4.0. Feature tokens include
+e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8 / 3.5 / 4.0. Feature tokens include
 `GPS`, `MAP`, `EMS`, `TRAFFIC`, `USB`, `BT`, `AAT`, `SPD`, `TRK`, `TRN`, `ALD`, `GMT`,
 `LIGHT`, `MAG` (standalone compass, no GPS), and `*DIAG` / `DEBUG` for diagnostic builds.
 
@@ -171,6 +172,14 @@ text from another file — LVGL image data (`main/RB/images/*.c`), per-display L
 backlight PWM and battery ADC. Never call `Set_EXIO()` on it. GPIO43/44 are RS485 there, so its
 templates have no `RB_ENABLE_UART`. It has **no QMI8658** (footprint only): `QMI8658.c` detects that at
 init and skips the IMU, and its backlight PWM is active low.
+
+**`RB_02_DISPLAY_35` (Waveshare ESP32-S3-Touch-LCD-3.5)** is a 320x480 SPI panel (ST7796), but the
+application still draws a 480x480 canvas (`RB_SCREEN_*` stay 480): `LVGL_Driver.c` reduces each stripe 3:2
+in the flush and centres it, and `FT6336.c` maps the touch back (`LVGL_Driver/RB_PanelScale.c`,
+`test_panelscale`). Areas are rounded to whole 3x3 blocks, so `LVGL_PORT_BUFFER_HEIGHT` must stay a
+multiple of 3. I2C SDA is GPIO8, the battery is on the AXP2101, EXIO8 is the speaker amplifier (no buzzer).
+The IMU is mounted turned by 180 degrees: `RB_IMU_ROTATED_180` (`RB02_Defines.h`) negates its X and Y, and
+`RB_35_PANEL_ROTATE_180` turns panel, touch and IMU together for a USB connector at the top.
 
 **Feature flags are the architecture.** `main/RB/BuildMachine.h` sets a handful of flags;
 `main/RB/RB02_Defines.h` derives dozens more from them (`#include "BuildMachine.h"` at the

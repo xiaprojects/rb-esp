@@ -29,7 +29,8 @@
  *
  */
 /*
- * AXP2101 PMU, Waveshare ESP32-S3-Touch-AMOLED-1.75 (RB_02_DISPLAY_17).
+ * AXP2101 PMU, Waveshare ESP32-S3-Touch-AMOLED-1.75 (RB_02_DISPLAY_17) and ESP32-S3-Touch-LCD-3.5
+ * (RB_02_DISPLAY_35).
  * Minimal pure-C driver over the legacy I2C helpers in I2C_Driver.h.
  * Register addresses and bitfields ported from XPowersLib (REG/AXP2101Constants.h, XPowersAXP2101.tpp).
  */
@@ -38,6 +39,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
+#include "../RB/RB02_Defines.h"
 
 #define AXP2101_ADDRESS                 0x34
 #define AXP2101_CHIP_ID                 0x4A
@@ -56,13 +58,26 @@
 #define AXP2101_REG_ICC_CHG_SET         0x62
 #define AXP2101_REG_ITERM_CHG_SET_CTRL  0x63
 #define AXP2101_REG_CV_CHG_VOL_SET      0x64
+#define AXP2101_REG_DC_FORCE_PWM_CTRL   0x81    // bit2 DCDC1
 #define AXP2101_REG_BAT_PERCENT_DATA    0xA4
 
 // Charger settings (XPowersLib enum values)
 #define AXP2101_PRECHARGE_50MA          2       // xpowers_prechg_t
+#define AXP2101_CHG_CUR_200MA           8       // xpowers_axp2101_chg_curr_t
 #define AXP2101_CHG_CUR_400MA           10      // xpowers_axp2101_chg_curr_t
 #define AXP2101_CHG_ITERM_25MA          1       // xpowers_axp2101_chg_iterm_t
+#define AXP2101_CHG_VOL_4V1             2       // xpowers_axp2101_chg_vol_t
 #define AXP2101_CHG_VOL_4V2             3       // xpowers_axp2101_chg_vol_t
+#define AXP2101_DC1_FORCE_PWM           0x04
+
+// Constant current and target voltage, each as the Waveshare firmware of the board
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+#define AXP2101_CHG_CUR                 AXP2101_CHG_CUR_200MA
+#define AXP2101_CHG_VOL                 AXP2101_CHG_VOL_4V1
+#else
+#define AXP2101_CHG_CUR                 AXP2101_CHG_CUR_400MA
+#define AXP2101_CHG_VOL                 AXP2101_CHG_VOL_4V2
+#endif
 
 // Charger state, STATUS2 bits 2:0 (xpowers_chg_status_t)
 #define AXP2101_CHG_TRI_STATE           0
@@ -74,7 +89,7 @@
 
 // Checks the chip ID, enables the VBAT / VBUS / VSYS / die temperature ADC channels, disables the TS pin
 // measurement (no NTC on this board: leaving it on makes charging misbehave) and sets the charger:
-// precharge 50 mA, constant current 400 mA, termination 25 mA, target 4.2 V. Needs I2C_Init() first.
+// precharge 50 mA, termination 25 mA, AXP2101_CHG_CUR and AXP2101_CHG_VOL. Needs I2C_Init() first.
 esp_err_t AXP2101_Init(void);
 
 bool AXP2101_IsBatteryConnected(void);

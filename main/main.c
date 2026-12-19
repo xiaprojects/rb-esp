@@ -72,6 +72,12 @@
 #include "GT911.h"
 #endif
 #endif
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+// ESP32-S3-Touch-LCD-3.5
+#ifdef RB_02_DISPLAY_TOUCH
+#include "FT6336.h"
+#endif
+#endif
 #include "SD_MMC.h"
 #include "LVGL_Driver.h"
 #include "lvgl.h"

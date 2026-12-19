@@ -5,6 +5,7 @@ idf_component_register(
                               "Touch_Driver/Touch_Driver.c"
                               "Touch_Driver/esp_lcd_touch/esp_lcd_touch.c" 
                               "LVGL_Driver/LVGL_Driver.c"
+                              "LVGL_Driver/RB_PanelScale.c"
                               "I2C_Driver/I2C_Driver.c"
                               "PCF85063/PCF85063.c"
                               "QMI8658/QMI8658.c"

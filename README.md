@@ -77,6 +77,7 @@ Anyway if you are brave enough and you are well trained, you can built it yourse
 - https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-2.8C
 - https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-2.1
 - 4" square, touch only, USB/Bluetooth inputs (its UART pins are RS485): https://www.waveshare.com/product/esp32-s3-touch-lcd-4.htm
+- 3.5" 320x480, touch only, mounted in portrait with the USB connector at the bottom; the instruments take the central 49 mm square: https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5
 - Barometer Device: BMP280 or similar
 - Flashing tool: https://www.waveshare.com/wiki/Flash_Firmware_Flashing_and_Erasing
 - Case: you can find the STL on wiki

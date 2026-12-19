@@ -59,6 +59,9 @@ defect it pins, so a fix is not quietly undone:
 
 ## Attitude
 
+`test_attitude_rotated` is the same suite built with `RB_IMU_ROTATED_180` (the 3.5" board) and the
+fake sensor turned to match: every result must be the same.
+
 `test_attitude` runs `QMI8658.c` unchanged: `sim/fake_qmi8658.c` implements
 `I2C_Read()` / `I2C_Write()` against a register file, acknowledges CTRL9
 commands and counts them, and returns the raw counts a test sets. With the

@@ -98,6 +98,19 @@ rb_add_test(test_attitude "${RB_MAIN}/RB/RB02_AttitudeMath.c" "${RB_MAIN}/RB/mad
             "${RB_MAIN}/QMI8658/QMI8658.c" sim/fake_qmi8658.c sim/fixture_lines.c)
 target_compile_definitions(test_attitude PRIVATE RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_attitude PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
+# The same suite on a board with the IMU mounted upside down (RB_IMU_ROTATED_180, the
+# ESP32-S3-Touch-LCD-3.5): the fake sensor is turned too, so nothing may change.
+add_executable(test_attitude_rotated test_attitude.c "${RB_MAIN}/RB/RB02_AttitudeMath.c" "${RB_MAIN}/RB/madgwick.c"
+               "${RB_MAIN}/QMI8658/QMI8658.c" sim/fake_qmi8658.c sim/fixture_lines.c)
+target_link_libraries(test_attitude_rotated PRIVATE unity host_stubs rb_host_flags m)
+target_compile_definitions(test_attitude_rotated PRIVATE RB_IMU_ROTATED_180=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(test_attitude_rotated PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
+add_test(NAME test_attitude_rotated COMMAND test_attitude_rotated)
+
+# ESP32-S3-Touch-LCD-3.5: the 480x480 canvas reduced to the 320 pixel wide glass
+rb_add_test(test_panelscale "${RB_MAIN}/LVGL_Driver/RB_PanelScale.c")
+target_include_directories(test_panelscale PRIVATE "${RB_MAIN}/LVGL_Driver")
+
 # RB-02 compass: the core, the TRK screen's MAG / TRK / GYR state machine, NVS,
 # and the magnetometer drivers on a scripted bus (sim/fake_mag_bus.c). Pure C,
 # so it builds on every BuildMachine.h. Golden and replay data: RB-01 flights of

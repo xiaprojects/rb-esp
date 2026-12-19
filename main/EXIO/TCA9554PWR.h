@@ -16,7 +16,11 @@
 #define TCA9554_EXIO7 0x07
 #define TCA9554_EXIO8 0x08
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+#define I2C_MASTER_SDA_IO           8                       // LCD-3.5: GPIO15 is the audio word clock
+#else
 #define I2C_MASTER_SDA_IO           15     
+#endif
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 #define I2C_MASTER_SCL_IO           14                      // AMOLED-1.75: GPIO7 is panel QSPI D3
 #else
@@ -60,6 +64,15 @@ esp_err_t EXIO_Init(void);
 // ESP32-S3-Touch-LCD-4: no TCA9554, a CH32V003 helper at 0x24 with its own pin roles. EXIO_Init() brings it up;
 // Set_EXIO() must not be used on this board, call the CH32_* functions instead.
 #include "CH32V003.h"
+#endif
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+// Waveshare ESP32-S3-Touch-LCD-3.5 expander roles. Driver numbering: TCA9554_EXIOn = port Pn-1 = schematic "EXIO(n-1)".
+// Inputs: P0 CAM_PWDN (camera unused, left on its pull-down), P2 TP_INT, P3 SD_CD, P4 RTC_INT, P5 AXP_IRQ, P6 PWR button.
+#define TCA9554_35_LCD_RST          TCA9554_EXIO2           // P1, output: LCD and touch reset, active low
+#define TCA9554_35_PA_CTRL          TCA9554_EXIO8           // P7, output: speaker amplifier enable, kept low (off)
+#define TCA9554_35_CONFIG           0x7D                    // Config register, bit = 1 is input: P1 and P7 outputs
+#define TCA9554_35_OUTPUT           0x7F                    // Reset released, amplifier off
 #endif
 
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17

@@ -43,6 +43,7 @@
 #define RB_02_DISPLAY_18 18
 #define RB_02_DISPLAY_2834 29
 #define RB_02_DISPLAY_40 40
+#define RB_02_DISPLAY_35 35
 
 
 
@@ -72,6 +73,19 @@
 #define RB_40_PANEL_ROTATE_180 0
 #endif
 #define RB_02_DISPLAY_IS_SQUARE 1
+#endif
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+// ESP32-S3-Touch-LCD-3.5, portrait: 0 = USB connector at the bottom, 1 = USB connector at the top.
+// Turns the panel, the touch and the IMU axes together. A template may override it.
+#ifndef RB_35_PANEL_ROTATE_180
+#define RB_35_PANEL_ROTATE_180 0
+#endif
+#define RB_02_DISPLAY_IS_SQUARE 1
+// With the USB connector at the bottom the QMI8658 X axis points down and Y to the left wing
+#if !RB_35_PANEL_ROTATE_180
+#define RB_IMU_ROTATED_180 1
+#endif
 #endif
 
 #ifndef RB_PRODUCT_LINE

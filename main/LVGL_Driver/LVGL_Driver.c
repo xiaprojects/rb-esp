@@ -3,6 +3,7 @@
 #include "freertos/task.h"
 #include "LVGL_Driver.h"
 #include "esp_lcd_panel_rgb.h"
+#include "RB_PanelScale.h"
 
 static const char *TAG = "LVGL";                      // Tag for logging
 static SemaphoreHandle_t lvgl_mux;                       // LVGL mutex for synchronization
@@ -343,17 +344,27 @@ void flush_callback(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color
  * Partial mode on a QSPI panel with its own frame memory: swap the stripe to the big-endian
  * RGB565 the CO5300 expects (CONFIG_LV_COLOR_16_SWAP is global, so it is done here) and start
  * the transfer. lv_disp_flush_ready() is called by the panel IO transfer-done callback
- * (LCD_Driver/CO5300_17.c), not here.
+ * (LCD_Driver/CO5300_17.c, LCD_Driver/ST7796_35.c), not here.
  */
 static void flush_callback(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_map)
 {
     esp_lcd_panel_handle_t panel_handle = (esp_lcd_panel_handle_t) drv->user_data;
     uint16_t *px = (uint16_t *)color_map;
+#if LVGL_PORT_SCALE_3_2
+    // rounder_callback() made the area whole 3x3 blocks
+    const int x1 = RB_PANELSCALE_OFFSET_X + area->x1 / 3 * 2;
+    const int y1 = RB_PANELSCALE_OFFSET_Y + area->y1 / 3 * 2;
+    const int x2 = x1 + lv_area_get_width(area) / 3 * 2;
+    const int y2 = y1 + lv_area_get_height(area) / 3 * 2;
+    RB_PanelScale_Shrink(px, lv_area_get_width(area), lv_area_get_height(area));
+    esp_err_t err = esp_lcd_panel_draw_bitmap(panel_handle, x1, y1, x2, y2, color_map);
+#else
     const uint32_t count = lv_area_get_size(area);
     for (uint32_t i = 0; i < count; i++) {
         px[i] = (uint16_t)((px[i] >> 8) | (px[i] << 8));
     }
     esp_err_t err = esp_lcd_panel_draw_bitmap(panel_handle, area->x1, area->y1, area->x2 + 1, area->y2 + 1, color_map);
+#endif
     if (err != ESP_OK) {
         // No transfer started, so no transfer-done callback will come
         ESP_LOGE(TAG, "draw_bitmap failed: %s", esp_err_to_name(err));
@@ -364,13 +375,19 @@ static void flush_callback(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t
 /**
  * The CO5300 only accepts windows starting on an even pixel with an even size: round every
  * invalidated area (and LVGL's stripe height probe) to x1/y1 even, x2/y2 odd.
+ * The 3:2 reduction works on whole 3x3 blocks.
  */
 static void rounder_callback(lv_disp_drv_t *drv, lv_area_t *area)
 {
+#if LVGL_PORT_SCALE_3_2
+    RB_PanelScale_RoundRange(&area->x1, &area->x2);
+    RB_PanelScale_RoundRange(&area->y1, &area->y2);
+#else
     area->x1 &= ~1;
     area->y1 &= ~1;
     area->x2 |= 1;
     area->y2 |= 1;
+#endif
 }
 
 #else
@@ -465,7 +482,7 @@ static lv_disp_t *display_init(esp_lcd_panel_handle_t panel_handle)
     disp_drv.draw_buf = &disp_buf; // Set the draw buffer
     disp_drv.user_data = panel_handle; // Set user data to panel handle
 #if LVGL_PORT_QSPI_PANEL
-    disp_drv.rounder_cb = rounder_callback; // CO5300 even-aligned windows
+    disp_drv.rounder_cb = rounder_callback; // whole blocks of the panel
 #endif
 #if LVGL_PORT_FULL_REFRESH
     disp_drv.full_refresh = 1; // Enable full refresh

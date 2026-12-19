@@ -232,6 +232,22 @@ build TOUCH-30hz-GPS-1.7 "${T}RB-02-" "RB-02-" app
 build TOUCH-30hz-USB-1.7 "${T}RB-02-" "RB-02-" app
 build TOUCH-30hz-USB-1.7 "${T}RB-09-" "RB-09-" app
 
+# 3.5" ESP32-S3-Touch-LCD-3.5 (RB_02_DISPLAY_35): an SPI panel with its own
+# clock, so built once as the 1.75". Touch only; the same variants.
+echo "[INFO] ===== Building for 3.5\" LCD (no pixel clock) ====="
+build DIAG-TOUCH-DEBUG-3.5 "$T" "" app
+build TOUCH-30hz-BT-3.5 "${T}RB-07-" "RB-07-" app
+build TOUCH-30hz-USB-3.5 "${T}RB-07-" "RB-07-" app
+build TOUCH-30hz-TRAFFIC-WIRED-USB-3.5 "${T}RB-05-" "RB-05-" app
+build TOUCH-30hz-LIGHT-3.5 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-GPSDIAG-3.5 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-TRAFFICDIAG-3.5 "${T}RB-02-" "RB-05-" app
+build TOUCH-30hz-TRAFFIC-3.5 "${T}RB-02-" "RB-05-" app
+build TOUCH-30hz-EMS-USB-3.5 "${T}RB-04-" "RB-04-" app
+build TOUCH-30hz-GPS-3.5 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-USB-3.5 "${T}RB-02-" "RB-02-" app
+build TOUCH-30hz-USB-3.5 "${T}RB-09-" "RB-09-" app
+
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "[ERROR] ${#FAILED[@]} build(s) failed:"
   printf '  %s\n' "${FAILED[@]}"

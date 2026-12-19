@@ -24,7 +24,7 @@
 #define RB_SCREEN_WIDTH  466
 #define RB_SCREEN_HEIGHT 466
 #else
-// 2.1 / 2.8 round RGB panels
+// 2.1 / 2.8 round and 4.0 square RGB panels; 3.5: canvas reduced 3:2 on the 320x480 glass (RB_PanelScale.h)
 #define RB_SCREEN_WIDTH  480
 #define RB_SCREEN_HEIGHT 480
 #endif
