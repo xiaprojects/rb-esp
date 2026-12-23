@@ -1,4 +1,3 @@
-.claude
 # ESP-IDF build output (also holds the host test build in build/host-tests)
 build/
 sdkconfig
