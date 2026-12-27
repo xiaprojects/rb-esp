@@ -24,6 +24,9 @@ endif()
 set(RB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(RB_MAIN "${RB_ROOT}/main")
 
+# The closed traffic sources, if this machine has them
+include("${RB_MAIN}/RBCommercial.cmake")
+
 if(NOT EXISTS "${RB_MAIN}/RB/BuildMachine.h")
   message(FATAL_ERROR
     "main/RB/BuildMachine.h is missing. Copy one of main/RB/BuildMachine-Template-*.h "
@@ -147,6 +150,11 @@ rb_add_test(test_slave "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/RB/RB02_GUIHelpe
 target_compile_definitions(test_slave PRIVATE RB_ENABLE_SLAVE_DEVICE=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_slave PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
 
+# The console's $RBDIA parser and store, without the screen. The flag is forced, so it
+# builds on every BuildMachine.h.
+rb_add_test(test_rbdia "${RB_MAIN}/RB/RB02_RBDia.c")
+target_compile_definitions(test_rbdia PRIVATE RB_ENABLE_CONSOLE=1)
+
 # GPS: the $GPRMC / $GPGGA scanners and NMEA_ParseBuffer() live in RB02.c, the
 # application core, which cannot be compiled on the host without faking most
 # of LVGL. Moving them to their own file would rewrite blame on code under
@@ -196,7 +204,7 @@ configure_file("${CMAKE_CURRENT_BINARY_DIR}/gen/rb02_gps_slice.inc.tmp"
                "${CMAKE_CURRENT_BINARY_DIR}/gen/rb02_gps_slice.inc" COPYONLY)
 message(STATUS "test_gps: RB02.c GPS slice starts at line ${rb02_line}")
 
-rb_add_test(test_gps "${RB_MAIN}/RB/RB02_GUIHelpers.c" sim/fixture_lines.c)
+rb_add_test(test_gps "${RB_MAIN}/RB/RB02_GUIHelpers.c" "${RB_MAIN}/RB/RB02_RBDia.c" sim/fixture_lines.c)
 target_compile_definitions(test_gps PRIVATE RB_ENABLE_GPS=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_gps PRIVATE sim "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
@@ -208,7 +216,11 @@ target_include_directories(test_gps PRIVATE sim "${CMAKE_CURRENT_BINARY_DIR}/gen
 # whole traffic module compiles to nothing. RB_ENABLE_TRK must be off, because
 # it makes RB05_Radar.c reach for singletonConfig()->ui.Gyro, pulling the NVS
 # stack into a screen test.
-if(NOT RB_HAS_TRAFFIC)
+if(NOT RB_COMMERCIAL_DIR)
+  message(STATUS
+    "Skipping test_traffic: this repository has only stubs of the traffic sources "
+    "(see main/RBCommercial.cmake).")
+elseif(NOT RB_HAS_TRAFFIC)
   message(STATUS
     "Skipping test_traffic: main/RB/BuildMachine.h defines neither "
     "RB02_ESP_BLUETOOTH nor RB_ENABLE_USB_FLARM, so the traffic module is "
@@ -221,9 +233,7 @@ else()
   rb_add_test(test_traffic
     sim/traffic_replay.c
     sim/fixture_lines.c
-    "${RB_MAIN}/RB/RB05_FlarmParser.c"
-    "${RB_MAIN}/RB/RB05_Traffic.c"
-    "${RB_MAIN}/RB/RB05_Radar.c"
+    ${RB_TRAFFIC_SRCS}
     "${RB_MAIN}/RB/RB02_GUIHelpers.c")
   target_include_directories(test_traffic PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
   # Absolute fixture paths, so the binary also runs standalone from anywhere.

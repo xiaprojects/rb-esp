@@ -8,7 +8,8 @@ managed_components/
 .vscode/
 .clangd
 .cache/
-# Commercial
+# Commercial: the closed sources are in rb-esp-commercial
+*.c.full
 Keymaker-RB-07.py
 dependencies.lock
 main/RB/images/TrafficAircraftBlack.c

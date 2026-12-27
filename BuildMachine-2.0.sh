@@ -14,6 +14,9 @@
 # Environment:
 #   PIXEL_CLOCKS  pixel clocks in MHz to build for (default "18 19 20")
 #   ESPTOOL       esptool command (default: esptool, else esptool.py)
+#   RB_COMMERCIAL_DIR  the private rb-esp-commercial repository (default: the one
+#                 beside this repository, if there), or OFF for the public stubs.
+#                 Images with the stubs go into build/RB-<version>-public/
 #   LIST_ONLY     if set, print the <prefix><template> of each variant that
 #                 would be built, one per line on stdout, and build nothing;
 #                 needs no ESP-IDF (CI uses it to plan its jobs)
@@ -57,6 +60,23 @@ FAILED=()
 VERSION=$(git describe --tags 2>/dev/null)
 [ -n "$VERSION" ] || VERSION=$(date +%Y-%m-%d)
 
+# Closed sources or public stubs: the same choice as main/RBCommercial.cmake, passed on
+# explicitly so that a value cached in build/ cannot win. The images are kept apart:
+# an image with the stubs must never be taken for a release one, nor skip its build.
+COMMERCIAL=${RB_COMMERCIAL_DIR:-}
+if [ -z "$COMMERCIAL" ] && [ -f ../rb-esp-commercial/RB/RB05_FlarmParser.c ]; then
+  COMMERCIAL=../rb-esp-commercial
+fi
+if [ -z "$COMMERCIAL" ] || [ "$COMMERCIAL" = OFF ]; then
+  COMMERCIAL=OFF
+  OUTROOT="build/RB-$VERSION-public"
+  echo "[WARN] No commercial sources: traffic is a stub and the licence mask is zero. NOT for release."
+else
+  COMMERCIAL=$(cd "$COMMERCIAL" && pwd) || exit 1
+  OUTROOT="build/RB-$VERSION"
+  echo "[INFO] Commercial sources: $COMMERCIAL"
+fi
+
 # Every build overwrites the header; put the developer's copy back afterwards.
 # Plain cp (not -p) so the restored file is newer than the last build's objects.
 HEADER=main/RB/BuildMachine.h
@@ -80,10 +100,10 @@ selected() {
 # Parameter order: TEMPLATE, SOURCE_PREFIX, OUT_PREFIX, IDF_MODE, PIXEL_CLOCK
 build() {
   local TEMPLATE=$1 SOURCE_PREFIX=$2 OUT_PREFIX=$3 IDF_MODE=$4 PIXEL_CLOCK=${5:-}
-  local OUTDIR="build/RB-$VERSION" OUTFILE SOURCE
+  local OUTDIR="$OUTROOT" OUTFILE SOURCE
   local CHIP=esp32s3 BUILD_DIR=build BOOTLOADER_OFFSET=0x0000 FLASH_SIZE=16MB
   # JOINED_DISCORD lifts the compile guard in main/RB/RB02.h (see main/CMakeLists.txt)
-  local IDF_ARGS=(-DJOINED_DISCORD=1)
+  local IDF_ARGS=(-DJOINED_DISCORD=1 "-DRB_COMMERCIAL_DIR=$COMMERCIAL")
 
   selected "$OUT_PREFIX$TEMPLATE" || return 0
 

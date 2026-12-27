@@ -138,6 +138,8 @@
 
 // 1.1.23 GPS Diagnostic Screen
 //#define RB_ENABLE_GPS_DIAG 1
+// Console screen: this device's log and the $RBDIA messages of RB-11 and other nodes: RB02_Console.c
+//#define RB_ENABLE_CONSOLE 1
 //#define RB_ENABLE_CONSOLE_DEBUG 1
 
 

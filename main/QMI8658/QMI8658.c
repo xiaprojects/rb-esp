@@ -63,6 +63,7 @@
  * $RBATT,roll,pitch,yaw,accelx,accely,accelz,gyrox,gyroy,gyroz,gpsx,gpsy,gpsz,magx,magy,magz,compass,beta,turnrate*checksum
  *
  */
+#include "Vendor.h"
 #include "QMI8658.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -232,7 +233,7 @@ void QMI8658_Init(void)
         nvs_get_u8(my_handle, "nvm_gyro_lpf", &nvm_gyro_lpf);
         nvs_get_u8(my_handle, "nvm_gyro_odr", &nvm_gyro_odr);
 
-        uint8_t intBuffer = 99;
+        uint8_t intBuffer = VENDOR_DEFAULT_FILTER_ATTITUDE;
         nvs_get_u8(my_handle, "filterAttitude", &intBuffer);
 
         /*

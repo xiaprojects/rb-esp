@@ -33,6 +33,7 @@
  *
 */
 #include "RB02_DriverFactory.h"
+#include "Vendor.h"
 #ifdef RB_ENABLE_SLAVE_DEVICE
 #include "RB09_Slave.h"
 #endif
@@ -62,12 +63,12 @@ float AttitudeRoll = 0;
 float AttitudeYaw = 0;
 float AttitudeYawDegreePerSecond = 0;
 // 1.1.8 Improve reliabilty
-float FilterMoltiplier = 3.0;
-float FilterMoltiplierOutput = 5.0;
-float FilterMoltiplierGyro = 10.0;
+float FilterMoltiplier = VENDOR_DEFAULT_FILTER_ACC;
+float FilterMoltiplierOutput = VENDOR_DEFAULT_FILTER_OUTPUT;
+float FilterMoltiplierGyro = VENDOR_DEFAULT_FILTER_GYRO;
 uint32_t SDCard_Size = 0;
-float AttitudeBalanceAlpha = 1.0 / 250.0;
-float AttitudeBalanceAlphaAerobatics = 1.0 / 250.0;
+float AttitudeBalanceAlpha = VENDOR_DEFAULT_FILTER_ATTITUDE / 250.0;
+float AttitudeBalanceAlphaAerobatics = VENDOR_DEFAULT_FILTER_ATTITUDE / 250.0;
 datetime_t datetime= {0};
 int16_t TouchPadLastX;
 int16_t TouchPadLastY;

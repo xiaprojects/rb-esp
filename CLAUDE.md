@@ -41,6 +41,13 @@ in with `idf.py -DJOINED_DISCORD=1 ...`: `main/CMakeLists.txt` turns that CMake 
 the C define, and every `BuildMachine*` script (hence CI) passes it. The host test harness
 defines `JOINED_DISCORD` directly. Do not remove the guard, and do not edit it out in CI.
 
+**4. The traffic sources are closed.** `RB05_FlarmParser.c`, `RB05_Traffic.c`, `RB05_Radar.c`,
+`RB05_ESP_Bluetooth.c` and `RB_LicenseKeygen.c` are **stubs** here; the real ones are in the private
+`rb-esp-commercial`. `main/RBCommercial.cmake` picks them for the firmware, the host tests and the
+simulator: `-DRB_COMMERCIAL_DIR=`, then the environment variable, then `../rb-esp-commercial`; `OFF`
+forces the stubs. Edit the closed code only there, never copy it here, and when public code needs a new
+function of it, add the declaration to the header and an empty one to the stub. The headers are public.
+
 ---
 
 ## Build (firmware)
@@ -55,6 +62,9 @@ source ~/.espressif/tools/activate_idf_v5.5.5.sh          # ESP-IDF v5.5.5, as s
 PIXEL_CLOCKS=20 ./BuildMachine-2.0.sh "RB-02-TOUCH-30hz-GPS-2.8"
 # -> build/RB-<version>/pixelclock-20/RB-02-<version>-TOUCH-30hz-GPS-2.8.bin (merged, flashable)
 ```
+
+Without the closed sources the images go into `build/RB-<version>-public/`: stub traffic, zero licence
+mask, not for release.
 
 The script backs up and restores `main/RB/BuildMachine.h`, passes `-DJOINED_DISCORD=1`, and
 appends the two defines the templates leave out — both **required**:
@@ -123,8 +133,9 @@ on it. `test/host/CMakeLists.txt` detects this and prints why, rather than faili
 -- Skipping test_traffic: ... the traffic module is compiled out.
 ```
 
-If you see 7 suites instead of 8, that is the reason. CI pins a known traffic-capable config
-(safe there — the checkout is throwaway) and fails if any suite was skipped.
+`test_traffic` is also skipped without `rb-esp-commercial`, so CI never runs it: run it here before a
+release. CI pins a known config (safe there — the checkout is throwaway) and fails if any other suite
+was skipped.
 
 ## Screenshots (headless simulator)
 
@@ -217,6 +228,7 @@ reference, and do not copy from it.
 | `RB02_Setup.c` | settings screens |
 | `RB02_AAttitude.c`, `RB02_Altimeter.c`, `RB02_Gyro.c` | instrument screens |
 | `RB02_GPSMap.c`, `RB02_GPSDiag.c` | moving map, GPS diagnostics |
+| `RB02_Console.c`, `RB02_RBDia.c/.h` | console screen (`RB_ENABLE_CONSOLE`): the device's log and the nodes' `$RBDIA` in one list. `RB02_Console_AppendLog()` only stores, so any task may call it; `RB02_RBDia.c` is the parser and store (`test_rbdia`) |
 | `RB02_NavCore.c/.h` | RB02-NavCore board: SC16IS76x UART/GPIO expander, EC11 encoder state machine |
 | `RB04_EMS.c`, `RB04_NMEA_Parser.c` | engine monitoring, `$RBEMS`/`$RBCYL` parser |
 | `RB05_FlarmParser.c/.h` | `$PFLAA`/`$PFLAU` parser, traffic store, stream reassembly |

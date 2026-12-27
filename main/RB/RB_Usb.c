@@ -55,6 +55,9 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
 #if defined(RB_ENABLE_REMOTE_MAG)
 uint8_t RB09_Remote_ParseCompass(const uint8_t *data, uint16_t len, RB09_RemoteCompass *compass);
 #endif
+#if defined(RB_ENABLE_CONSOLE)
+#include "RB02_RBDia.h"
+#endif
 void usb_console_input_thread(void *parameter)
 {
     uint8_t command_buffer[256] = {0};
@@ -74,11 +77,6 @@ void usb_console_input_thread(void *parameter)
                 if (buffer_index > 0)
                 {
                     command_buffer[buffer_index] = '\0';
-/*
-#ifdef RB_ENABLE_CONSOLE
-                RB02_Console_AppendLog(0, 0, (const char *)(command_buffer));
-#endif
-*/
 
                     #if defined(RB_ENABLE_USB_FLARM)
                     RB05_FlarmParser_ParseData(command_buffer, buffer_index);
@@ -96,6 +94,10 @@ void usb_console_input_thread(void *parameter)
                     #if defined(RB_ENABLE_REMOTE_MAG)
                     // The master's compass, $RBATT fields 13-16: the TRK screen's MAG
                     RB09_Remote_ParseCompass(command_buffer, buffer_index, &singletonConfig()->remoteCompass);
+                    #endif
+                    #if defined(RB_ENABLE_CONSOLE) && !defined(RB_ENABLE_USB_NMEA)
+                    // With RB_ENABLE_USB_NMEA, NMEA_ParseBuffer() above already read it
+                    RB02_RBDia_Parse(RB02_RBDia_Log(), command_buffer, buffer_index, esp_timer_get_time());
                     #endif
                     buffer_index = 0;
                 }

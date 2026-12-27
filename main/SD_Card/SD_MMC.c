@@ -74,9 +74,10 @@ void SD_Init(void)
     esp_err_t ret;
 
     // Options for mounting the filesystem.
-    // If format_if_mount_failed is set to true, SD card will be partitioned and formatted in case when mounting fails.  false true
+    // Never format: a card that does not mount may only be exFAT (not supported, most cards from 64 GB) or
+    // have a bad contact, and its maps, checklist and licence would be erased
     esp_vfs_fat_sdmmc_mount_config_t mount_config = {
-        .format_if_mount_failed = true,           
+        .format_if_mount_failed = false,
         .max_files = 5,
         .allocation_unit_size = 16 * 1024
     };
@@ -94,7 +95,6 @@ void SD_Init(void)
     // Example: for fixed frequency of 10MHz, use host.max_freq_khz = 10000;
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40P4
-    mount_config.format_if_mount_failed = false; // new board: never erase a card over a driver fault
     host.slot = SDMMC_HOST_SLOT_0;
     gpio_set_level(SD_PIN_POWER, 0);
     gpio_set_direction(SD_PIN_POWER, GPIO_MODE_OUTPUT);
@@ -136,7 +136,7 @@ void SD_Init(void)
     if (ret != ESP_OK) {
         if (ret == ESP_FAIL) {
             ESP_LOGE(SD_TAG, "Failed to mount filesystem. "
-                     "If you want the card to be formatted, set the CONFIG_EXAMPLE_FORMAT_IF_MOUNT_FAILED menuconfig option.");
+                     "The card must be FAT32: format it on a computer, it is never formatted here.");
         } else {
             ESP_LOGE(SD_TAG, "Failed to initialize the card (%s). "
                      "Make sure SD card lines have pull-up resistors in place.", esp_err_to_name(ret));

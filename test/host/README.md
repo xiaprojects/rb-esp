@@ -129,6 +129,12 @@ What the suite checks:
 The suite is pure C and builds on every `BuildMachine.h`. `RB_TEST_VERBOSE=1` prints the
 figures behind each check.
 
+## The closed traffic sources
+
+`test_traffic` needs the real `RB05_*` files, which are in a private repository: `main/RBCommercial.cmake`
+finds them, and without them the suite is skipped, as in CI. `-DRB_COMMERCIAL_DIR=OFF` tests the public
+stubs.
+
 ## Simulating traffic input
 
 `test_traffic` is an integration test: it replays recorded sentences through

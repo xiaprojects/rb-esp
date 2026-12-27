@@ -34,7 +34,12 @@
 static uint64_t compute_license_from_mac(uint64_t serial);
 
 #if RB_LICENSE_TYPE == RB_LICENSE_TYPE_COMMERCIAL
+// Two names: a quoted include looks beside this file first, so the public one would always win
+#ifdef RB_COMMERCIAL_SOURCES
+#include "RB_LicenseKeygen_private.c"  // rb-esp-commercial, see main/RBCommercial.cmake
+#else
 #include "RB_LicenseKeygen.c"  // Contains compute_license_from_mac() declaration 
+#endif
 #else
 static uint64_t compute_license_from_mac(uint64_t serial) {
     return true;

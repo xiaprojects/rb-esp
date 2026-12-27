@@ -318,7 +318,27 @@ void test_rbatt_short_sentence_reads_zero_past_its_end(void)
     TEST_ASSERT_EQUAL_FLOAT(1.0f, slave->roll);
     for (int n = 1; n < 18; n++)
         TEST_ASSERT_EQUAL_FLOAT(0, rbatt_field(n));
-    TEST_ASSERT_EQUAL_INT64(T0_US, slave->attitudeTick);
+    /* Read, but with no pitch it is no attitude */
+    TEST_ASSERT_EQUAL_INT64(0, slave->attitudeTick);
+}
+
+/* PLAN 7.5 (rb-remote-sensor): an RB-11 sends roll and pitch empty while it
+ * has no attitude. That is INOP at once, not a level attitude */
+void test_rbatt_without_roll_and_pitch_is_no_attitude(void)
+{
+    static const char *noAttitude[] = {
+        "$RBATT,,,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,,,,,,0.04,*62",
+        "$RBATT,5.00,,87.10,0.98,-0.21,0.05,0.10,-1.20,4.80,0.00,0.00,,,,,,0.04,*79",
+    };
+    for (unsigned i = 0; i < sizeof(noAttitude) / sizeof(noAttitude[0]); i++)
+    {
+        TEST_ASSERT_EQUAL_UINT8(1, parse("$RBATT,-12.34,5.67,-271.50,1.234,0.026,0.000,0.00,0.00,0.00,,,,,,,,,3.04*57"));
+        TEST_ASSERT_EQUAL_INT64(T0_US, slave->attitudeTick);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, parse(noAttitude[i]), noAttitude[i]);
+        TEST_ASSERT_EQUAL_INT64_MESSAGE(0, slave->attitudeTick, noAttitude[i]);
+        TEST_ASSERT_EQUAL_FLOAT(0.98f, slave->accel.x);
+    }
+    TEST_ASSERT_EQUAL_UINT16(0, slave->rejected);
 }
 
 /* A field out of its range reads 0, the rest of the sentence is still used */
@@ -1547,6 +1567,7 @@ int main(void)
     RUN_TEST(test_rbatt_widest_sentence_fits_the_usb_line);
     RUN_TEST(test_rbatt_empty_fields_read_zero);
     RUN_TEST(test_rbatt_short_sentence_reads_zero_past_its_end);
+    RUN_TEST(test_rbatt_without_roll_and_pitch_is_no_attitude);
     RUN_TEST(test_rbatt_out_of_range_reads_zero);
     RUN_TEST(test_rbatt_with_no_valid_field_is_rejected);
     RUN_TEST(test_rbatt_field_ranges);

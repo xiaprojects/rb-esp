@@ -102,6 +102,7 @@ void DidYouJoinedDiscord()
 
 #ifdef RB_ENABLE_CONSOLE
 #include "RB02_Console.h"
+#include "RB02_RBDia.h"
 #endif
 
 #ifdef RB_ENABLE_GPS_DIAG
@@ -191,7 +192,7 @@ int64_t esp_timer_get_time(void);
 void Backlight_adjustment_event_cb(lv_event_t *e);
 
 void LVGL_Backlight_adjustment(uint8_t Backlight);
-void draw_arch(lv_obj_t *parent, const lv_img_dsc_t *t, uint16_t degreeStartSlide, uint16_t degreeEndSlide);
+void draw_arch(lv_obj_t *parent, const lv_img_dsc_t *t, int32_t degreeStartSlide, int32_t degreeEndSlide);
 
 extern uint8_t DriverLoopMilliseconds; // 1.1.9 Anti precession
 extern float BAT_analogVolts;          // 1.1.4 Power management
@@ -407,6 +408,7 @@ uint16_t speedWhite = 60;
 uint16_t speedGreen = 105;
 uint16_t speedYellow = 225;
 uint16_t speedRed = 315;
+lv_obj_t *t_autoQNH = NULL;
 lv_obj_t *t_speedSummary = NULL;
 lv_obj_t *t_speedStart = NULL;
 lv_obj_t *t_speedEnd = NULL;
@@ -1225,6 +1227,12 @@ void uart_fetch_data()
 // in that range must be whole: NMEA_ParseBuffer() makes sure of it.
 static void NMEA_ParseSentences(const uint8_t *data, const int rxBytes)
 {
+#ifdef RB_ENABLE_CONSOLE
+  // UART, BLE and USB NMEA: whole sentences here. RB_Usb.c skips the USB line
+  // on RB_ENABLE_USB_NMEA builds, as it comes through here
+  if (rxBytes > 0)
+    RB02_RBDia_Parse(RB02_RBDia_Log(), data, rxBytes, esp_timer_get_time());
+#endif
   for (int x = 0; x < rxBytes - 23; x++)
   {
     //$GPRMC,,,,,,,,,,,,A*79
@@ -1440,7 +1448,15 @@ void nvsRestoreGMeter()
 
 void nvsRestoreSettings()
 {
-  //
+  // The defaults first: on a new device the "storage" namespace does not exist, the read only
+  // nvs_open() below fails and nothing after it runs
+  VendorMakeDefaultsDefault();
+  singletonConfig()->bmp280Address = VENDOR_DEFAULT_BMP280_ADDRESS;
+#ifdef RB_ENABLE_UART
+  // 1.1.23 GPS is mandatory
+  GpsSpeed0ForDisable = 9600;
+#endif
+
   nvs_handle_t my_handle;
   esp_err_t err = nvs_open("storage", NVS_READONLY, &my_handle);
   if (err != ESP_OK)
@@ -1465,7 +1481,7 @@ void nvsRestoreSettings()
     }
 
     singletonConfig()->bmp280override = pcal;
-    uint8_t autoQNH = 1;
+    uint8_t autoQNH = singletonConfig()->settingsAutoQNH;
     nvs_get_u8(my_handle, "autoQNH", &autoQNH);
     singletonConfig()->settingsAutoQNH = autoQNH;
 
@@ -1500,9 +1516,6 @@ void nvsRestoreSettings()
       StartupPage = defaultPageOrDemo;
     }
 #ifdef RB_ENABLE_UART
-    // 1.1.23 GPS is mandatory
-    GpsSpeed0ForDisable = 9600;
-
     err = nvs_get_i32(my_handle, "uart", &GpsSpeed0ForDisable);
     switch (err)
     {
@@ -1530,17 +1543,17 @@ void nvsRestoreSettings()
     nvs_get_u16(my_handle, "speedRed", &speedRed);
 
     // 1.1.8
-    uint8_t intBuffer = 3;
+    uint8_t intBuffer = VENDOR_DEFAULT_FILTER_ACC;
     nvs_get_u8(my_handle, "filterAcc", &intBuffer);
     FilterMoltiplier = intBuffer;
-    intBuffer = 10;
+    intBuffer = VENDOR_DEFAULT_FILTER_GYRO;
     nvs_get_u8(my_handle, "filterGyro", &intBuffer);
     FilterMoltiplierGyro = intBuffer;
-    intBuffer = 230;
+    intBuffer = VENDOR_DEFAULT_FILTER_ATTITUDE;
     nvs_get_u8(my_handle, "filterAttitude", &intBuffer);
     AttitudeBalanceAlpha = intBuffer / 250.0;
     // 1.1.23 Bugfix Filter Output is not stored
-    intBuffer = 5;
+    intBuffer = VENDOR_DEFAULT_FILTER_OUTPUT;
     nvs_get_u8(my_handle, "filterOut", &intBuffer);
     FilterMoltiplierOutput = intBuffer;
 #ifdef RB_ENABLE_MS4525DO
@@ -1609,8 +1622,6 @@ void nvsRestoreSettings()
     if (bmp280Address != 0)
     {
       singletonConfig()->bmp280Address = bmp280Address;
-    } else {
-      singletonConfig()->bmp280Address = BMP280_DEFAULT_76; // Default address if not set
     }
 
 
@@ -2361,7 +2372,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #ifdef RB02_ESP_BLUETOOTH
       esp_ble_gap_start_scanning(30); // scan for 30 seconds
 #ifdef RB_ENABLE_CONSOLE
-      RB02_Console_AppendLog(6, RB02_LOG_INFO, "BLE Scan started");
+      RB02_Console_AppendLog(RB02_LOG_BLE, RB02_LOG_INFO, "BLE Scan started");
 #endif
 #endif
       break;
@@ -2886,6 +2897,20 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
     break;
 #endif
+#ifdef RB_ENABLE_CONSOLE
+  case RB02_TAB_COS:
+    if (OperativeWarningVisible == true)
+    {
+      lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
+      OperativeWarningVisible = false;
+    }
+#ifdef RB_ENABLE_UART
+    // A node on the GPS port: its $RBDIA come with its NMEA
+    uart_fetch_data();
+#endif
+    RB02_Console_Tick();
+    break;
+#endif
 
 #ifdef VIBRATION_TEST
   case RB02_TAB_VBR:
@@ -2912,8 +2937,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
       lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
       OperativeWarningVisible = false;
     }
-    char buf[4 + 4 + 4 + 4 + 4 + 4 + 22];
-    sprintf(buf, "AX:%2.1f AY:%2.1f AZ:%2.1f GX:%2.1f GY:%2.1f GZ:%2.1f",
+    // Six values and their labels: the former 46 bytes overflowed with a few negative or two digit values
+    char buf[96];
+    snprintf(buf, sizeof(buf), "AX:%2.1f AY:%2.1f AZ:%2.1f GX:%2.1f GY:%2.1f GZ:%2.1f",
             Accel.x,
             Accel.y,
             Accel.z,
@@ -2921,7 +2947,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
             Gyro.y,
             Gyro.z);
     lv_label_set_text(SettingStatus0, buf);
-    sprintf(buf, "FX:%2.1f FY:%2.1f FZ:%2.1f RX:%2.1f RY:%2.1f RZ:%2.1f",
+    snprintf(buf, sizeof(buf), "FX:%2.1f FY:%2.1f FZ:%2.1f RX:%2.1f RY:%2.1f RZ:%2.1f",
             AccelFiltered.x,
             AccelFiltered.y,
             AccelFiltered.z,
@@ -2930,14 +2956,14 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
             GyroFiltered.z + GyroBias.z);
     lv_label_set_text(SettingStatus1, buf);
 
-    sprintf(buf, "R:%2.1f P:%2.1f T:%2.1f",
+    snprintf(buf, sizeof(buf), "R:%2.1f P:%2.1f T:%2.1f",
             AttitudeRoll,
             AttitudePitch,
             AttitudeYaw);
     lv_label_set_text(singletonConfig()->ui.SettingStatus2, buf);
     lv_label_set_text(singletonConfig()->ui.panelMountAlignmentLabelHelper, buf);
 
-    sprintf(buf, "CX:%2.1f CY:%2.1f CZ:%2.1f BX:%2.1f BY:%2.1f BZ:%2.1f",
+    snprintf(buf, sizeof(buf), "CX:%2.1f CY:%2.1f CZ:%2.1f BX:%2.1f BY:%2.1f BZ:%2.1f",
             singletonConfig()->GyroHardwareCalibration.x,
             singletonConfig()->GyroHardwareCalibration.y,
             singletonConfig()->GyroHardwareCalibration.z,
@@ -2946,13 +2972,13 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
             GyroBias.z);
     lv_label_set_text(SettingStatus5, buf);
 
-    sprintf(buf, "%.1f°C %.2fhPa",
+    snprintf(buf, sizeof(buf), "%.1f°C %.2fhPa",
             bmp280Temperature / 100.0,
             bmp280Pressure / 100.0);
     lv_label_set_text(SettingStatus3, buf);
 
     // 1.1.4
-    sprintf(buf, "%.1f Volts", BAT_analogVolts);
+    snprintf(buf, sizeof(buf), "%.1f Volts", BAT_analogVolts);
     lv_label_set_text(SettingStatus4, buf);
 
     // 1.1.17
@@ -3526,6 +3552,12 @@ void actionInTab(touchLocation location)
 
 static void speedBgClicked(lv_event_t *event)
 {
+  // The tabs exist from step 5 of the boot workflow, their content from step 30
+  // (RB02_CreateScreens): a tap in between opened a screen of NULL labels and crashed
+  if (workflow <= 30)
+  {
+    return;
+  }
   if (mbox1 != NULL)
   {
     return;
@@ -3794,6 +3826,39 @@ static void event_handler_reset_to_default(lv_event_t *e)
   if (code == LV_EVENT_CLICKED)
   {
     VendorMakeDefaults();
+
+    // Show the restored values. SpeedDegreeStartChanged() stores all the speed sliders at once: left on
+    // the old positions, the next one touched would store the old arcs again
+    if (t_autoQNH != NULL)
+    {
+      if (singletonConfig()->settingsAutoQNH != 0)
+      {
+        lv_obj_add_state(t_autoQNH, LV_STATE_CHECKED);
+      }
+      else
+      {
+        lv_obj_clear_state(t_autoQNH, LV_STATE_CHECKED);
+      }
+    }
+#ifdef RB_ENABLE_SPD
+    if (t_speedSummary != NULL)
+    {
+      lv_slider_set_value(t_speedStart, degreeStart / 15, LV_ANIM_OFF);
+      lv_slider_set_value(t_speedEnd, degreeEnd / 15, LV_ANIM_OFF);
+      lv_slider_set_value(t_speedStartSpeed, speedKtStart / 10, LV_ANIM_OFF);
+      lv_slider_set_value(t_speedEndSpeed, speedKtEnd / 10, LV_ANIM_OFF);
+      lv_slider_set_value(t_speedWhite, speedWhite / 15, LV_ANIM_OFF);
+      lv_slider_set_value(t_speedGreen, speedGreen / 15, LV_ANIM_OFF);
+      lv_slider_set_value(t_speedYellow, speedYellow / 15, LV_ANIM_OFF);
+      lv_slider_set_value(t_speedRed, speedRed / 15, LV_ANIM_OFF);
+
+      char buf[60];
+      snprintf(buf, sizeof(buf), "%u->%u %u->%u W:%u G:%u Y:%u R:%u",
+               degreeStart, degreeEnd, speedKtStart, speedKtEnd,
+               speedWhite, speedGreen, speedYellow, speedRed);
+      lv_label_set_text(t_speedSummary, buf);
+    }
+#endif
   }
 }
 static void event_handler_power_off(lv_event_t *e)
@@ -4205,6 +4270,7 @@ static void Onboard_create_Setup(lv_obj_t *parent)
     lv_obj_set_size(sw, 65, 40);
     lv_obj_align(sw, LV_ALIGN_CENTER, 40, lineY);
     lv_obj_add_event_cb(sw, AutoQNHModeChanged, LV_EVENT_VALUE_CHANGED, sw);
+    t_autoQNH = sw;
     lineY += 40;
   }
 
@@ -4973,9 +5039,11 @@ static void CreateSingleDigit(lv_obj_t *parent, const lv_img_dsc_t *font, lv_obj
   }
 }
 
-void draw_arch(lv_obj_t *parent, const lv_img_dsc_t *t, uint16_t degreeStartSlide, uint16_t degreeEndSlide)
+// Signed: the end is the next arc's start - 15, so -15 when that one starts at 0. As uint16_t it
+// wrapped to 65521 and created more than 4000 images
+void draw_arch(lv_obj_t *parent, const lv_img_dsc_t *t, int32_t degreeStartSlide, int32_t degreeEndSlide)
 {
-  for (uint16_t degree = degreeStartSlide; degree <= degreeEndSlide; degree += 15)
+  for (int32_t degree = degreeStartSlide; degree <= degreeEndSlide; degree += 15)
   {
 
     lv_obj_t *slice = lv_img_create(parent);
@@ -5036,12 +5104,16 @@ static void Onboard_create_Speed(lv_obj_t *parent)
   uint8_t radius = (460 - 98) / 2;
   uint16_t speedKt = 0;
 
-  uint8_t numberOfItems = (degreeEnd - degreeStart) / 30;
+  // The sliders store any start and end, in steps of 15 degrees. Below 30 degrees this was a division
+  // by zero, on every boot as the values are in the NVS
+  int32_t degreeSpan = degreeEnd - degreeStart;
+  uint8_t numberOfItems = degreeSpan < 30 ? 1 : degreeSpan / 30;
 
   uint16_t speedKtIncrement = (speedKtEnd - speedKtStart) / numberOfItems;
-  uint16_t degreeIncrement = (degreeEnd - degreeStart) / numberOfItems;
+  uint16_t degreeIncrement = degreeSpan > 0 ? degreeSpan / numberOfItems : 0;
 
-  for (uint16_t degree = degreeStart; degree <= degreeEnd; degree += degreeIncrement)
+  // No span, no labels: the increment is 0 and the loop would never end
+  for (uint16_t degree = degreeStart; degreeIncrement > 0 && degree <= degreeEnd; degree += degreeIncrement)
   {
 
     int16_t sin = lv_trigo_sin(degree - 90) / 327;

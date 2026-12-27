@@ -54,11 +54,13 @@ typedef enum
 */
 
 #define RB02_LOG_MAIN       1
+#define RB02_LOG_BLE        6
 #define RB02_LOG_INFO       0
 #define RB02_LOG_WARNING    1
 #define RB02_LOG_ERROR      2
 
 #include "lvgl.h"
 lv_obj_t *RB02_Console_CreateScreen(lv_obj_t *parent);
+void RB02_Console_Tick(void);
 void RB02_Console_AppendLog(uint8_t sourceId,uint8_t logLevel,const char *string);
 #endif

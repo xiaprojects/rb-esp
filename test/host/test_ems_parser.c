@@ -106,12 +106,165 @@ void test_rbems_decimal_part_is_truncated(void)
     TEST_ASSERT_EQUAL_UINT8(44, ems.fuel2);
 }
 
-void test_rbems_empty_fields_parse_as_zero(void)
+/* ---- Empty fields: no reading (rb-remote-sensor docs/protocol.md) -------- */
+
+#define ALL_EMS_FIELDS ((uint16_t)((1u << RB04_EMS_FIELD_COUNT) - 1))
+#define ALL_PROBES ((uint8_t)((1u << RB_EMS_VERTICAL_BARS_NUMBER) - 1))
+
+void test_rbems_full_sentence_marks_every_field_available(void)
 {
-    ems.rpm = 1234; ems.oilTemperature = 77;
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44,12.6*6F"));
+    TEST_ASSERT_EQUAL_HEX16(ALL_EMS_FIELDS, ems.emsAvailable);
+}
+
+void test_nothing_is_available_before_a_sentence(void)
+{
+    /* setUp() zeroes it as singletonConfig() is zeroed at boot: "---", not 0 */
+    TEST_ASSERT_EQUAL_HEX16(0, ems.emsAvailable);
+    TEST_ASSERT_EQUAL_HEX8(0, ems.chtAvailable);
+    TEST_ASSERT_EQUAL_HEX8(0, ems.egtAvailable);
+}
+
+void test_rbems_empty_fields_keep_the_values_and_mark_them_not_available(void)
+{
+    ems.rpm = 1234; ems.oilTemperature = 77; ems.batteryVoltage = 126;
+    ems.emsAvailable = ALL_EMS_FIELDS;
     TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,,,,,,,,,,"));
+    TEST_ASSERT_EQUAL_UINT16(1234, ems.rpm);
+    TEST_ASSERT_EQUAL_INT16(77, ems.oilTemperature);
+    TEST_ASSERT_EQUAL_UINT16(126, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_HEX16(0, ems.emsAvailable);
+}
+
+void test_rbems_oat_only_from_an_rb11_keeps_rpm_and_the_rest(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44,12.6*6F"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,,,,,,21,,,,*48"));
+    TEST_ASSERT_EQUAL_INT16(21, ems.outTemperature);
+    TEST_ASSERT_EQUAL_UINT16(2450, ems.rpm);
+    TEST_ASSERT_EQUAL_UINT8(28, ems.manifoldPressure);
+    TEST_ASSERT_EQUAL_INT16(85, ems.oilTemperature);
+    TEST_ASSERT_EQUAL_UINT8(62, ems.oilPressure);
+    TEST_ASSERT_EQUAL_INT16(90, ems.coolantTemperature);
+    TEST_ASSERT_EQUAL_UINT8(3, ems.fuelPressure);
+    TEST_ASSERT_EQUAL_UINT8(45, ems.fuel1);
+    TEST_ASSERT_EQUAL_UINT8(44, ems.fuel2);
+    TEST_ASSERT_EQUAL_UINT16(126, ems.batteryVoltage);
+    /* Kept, but the RB-11 says it has none of them: the screen shows "---" */
+    TEST_ASSERT_EQUAL_HEX16(1u << RB04_EMS_FIELD_OUT_T, ems.emsAvailable);
+}
+
+void test_rbems_empty_battery_keeps_it_and_marks_it_not_available(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44,12.6*6F"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44,*74"));
+    TEST_ASSERT_EQUAL_UINT16(126, ems.batteryVoltage);
+    TEST_ASSERT_EQUAL_HEX16(ALL_EMS_FIELDS & ~(1u << RB04_EMS_FIELD_BATTERY), ems.emsAvailable);
+}
+
+void test_rbems_a_field_reads_again_after_an_empty_one(void)
+{
+    parse("$RBEMS,,,,,,21,,,,*48");
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2300,28,85,62,90,15,3,45,44,12.6"));
+    TEST_ASSERT_EQUAL_UINT16(2300, ems.rpm);
+    TEST_ASSERT_EQUAL_HEX16(ALL_EMS_FIELDS, ems.emsAvailable);
+}
+
+void test_rbems_fields_past_the_end_keep_their_availability(void)
+{
+    /* An RB-01 before #139 stops at fuel2: it says nothing about the battery */
+    ems.emsAvailable = 1u << RB04_EMS_FIELD_BATTERY;
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44*58"));
+    TEST_ASSERT_EQUAL_HEX16(ALL_EMS_FIELDS, ems.emsAvailable);
+    ems.emsAvailable = 0;
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2450,28,85,62,90,15,3,45,44*58"));
+    TEST_ASSERT_EQUAL_HEX16(ALL_EMS_FIELDS & ~(1u << RB04_EMS_FIELD_BATTERY), ems.emsAvailable);
+}
+
+void test_rbcyl_two_empty_probes_keep_their_values_and_mark_them_not_available(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBCYL,123,135,100,120,700,750,735,800*4F"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBCYL,145,,138,140,612,,640,655*48"));
+    TEST_ASSERT_EQUAL_INT16(145, ems.chtCelsius[0]);
+    TEST_ASSERT_EQUAL_INT16(135, ems.chtCelsius[1]); /* kept */
+    TEST_ASSERT_EQUAL_INT16(138, ems.chtCelsius[2]);
+    TEST_ASSERT_EQUAL_INT16(140, ems.chtCelsius[3]);
+    TEST_ASSERT_EQUAL_INT16(612, ems.egtCelsius[0]);
+    TEST_ASSERT_EQUAL_INT16(750, ems.egtCelsius[1]); /* kept */
+    TEST_ASSERT_EQUAL_INT16(640, ems.egtCelsius[2]);
+    TEST_ASSERT_EQUAL_INT16(655, ems.egtCelsius[3]);
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES & ~0x02, ems.chtAvailable);
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES & ~0x02, ems.egtAvailable);
+}
+
+void test_rbcyl_empty_last_field_marks_that_probe_not_available(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBCYL,123,135,100,120,700,750,735,800*4F"));
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBCYL,145,150,138,140,612,630,640,*7F"));
+    TEST_ASSERT_EQUAL_INT16(800, ems.egtCelsius[3]);
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES, ems.chtAvailable);
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES & ~0x08, ems.egtAvailable);
+}
+
+void test_rbcyl_full_sentence_marks_every_probe_available(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBCYL,123,135,100,120,700,750,735,800*4F"));
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES, ems.chtAvailable);
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES, ems.egtAvailable);
+}
+
+/* ---- A field that is not a number drops the sentence, as RB-01 does ------- */
+
+void test_a_field_that_is_not_a_number_drops_the_whole_sentence(void)
+{
+    static const char *bad[] = {
+        "$RBEMS,x,28,85,62,90,15,3,45,44,12.6",
+        "$RBEMS,2450,NaN,85,62,90,15,3,45,44,12.6",
+        "$RBEMS,2450,28,85,62,90,15,3,45,44,1e3",
+        "$RBEMS,2450,28,85,62,90,15,3,45,44,12.6.1",
+        "$RBEMS,2450,28,85a,62,90,15,3,45,44,12.6",
+        "$RBEMS,2450,28,85,62,90,-,3,45,44,12.6",
+        "$RBEMS,2450,28,85,62,90,--15,3,45,44,12.6",
+        "$RBEMS,2450,28,85,62,90,+15,3,45,44,12.6",
+        "$RBEMS,2450,28,85,62,90, 15,3,45,44,12.6",
+        "$RBEMS,99999,28,85,62,90,15,3,45,44,12.6", /* beyond int16 */
+        "$RBEMS,123456,28,85,62,90,15,3,45,44,12.6",
+        "$RBCYL,123,135,100,inf,700,750,735,800",
+        "$RBCYL,123,135,100,120,700,750,735,.5",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memset(&ems, 0, sizeof(ems));
+        ems.rpm = 1111; ems.manifoldPressure = 22; ems.outTemperature = 33; ems.batteryVoltage = 444;
+        ems.chtCelsius[0] = 55; ems.egtCelsius[3] = 66;
+        ems.emsAvailable = 0x155; ems.chtAvailable = 0x5; ems.egtAvailable = 0xA;
+        ems.obsoleteData = 30;
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(0, parse(bad[i]), bad[i]);
+        TEST_ASSERT_EQUAL_UINT16_MESSAGE(1111, ems.rpm, bad[i]);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(22, ems.manifoldPressure, bad[i]);
+        TEST_ASSERT_EQUAL_INT16_MESSAGE(33, ems.outTemperature, bad[i]);
+        TEST_ASSERT_EQUAL_UINT16_MESSAGE(444, ems.batteryVoltage, bad[i]);
+        TEST_ASSERT_EQUAL_INT16_MESSAGE(55, ems.chtCelsius[0], bad[i]);
+        TEST_ASSERT_EQUAL_INT16_MESSAGE(66, ems.egtCelsius[3], bad[i]);
+        TEST_ASSERT_EQUAL_HEX16_MESSAGE(0x155, ems.emsAvailable, bad[i]);
+        TEST_ASSERT_EQUAL_HEX8_MESSAGE(0x5, ems.chtAvailable, bad[i]);
+        TEST_ASSERT_EQUAL_HEX8_MESSAGE(0xA, ems.egtAvailable, bad[i]);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(30, ems.obsoleteData, bad[i]);
+    }
+}
+
+void test_a_dropped_sentence_does_not_stop_the_next_one(void)
+{
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,x,28,85,62,90,15,3,45,44,12.6*00\r\n$RBCYL,123,135,100,120,700,750,735,800*4F\r\n"));
     TEST_ASSERT_EQUAL_UINT16(0, ems.rpm);
-    TEST_ASSERT_EQUAL_INT16(0, ems.oilTemperature);
+    TEST_ASSERT_EQUAL_INT16(800, ems.egtCelsius[3]);
+    TEST_ASSERT_EQUAL_HEX16(0, ems.emsAvailable);
+}
+
+void test_extra_fields_are_not_checked(void)
+{
+    /* A newer sender may append fields this firmware does not know */
+    TEST_ASSERT_EQUAL_UINT8(1, parse("$RBEMS,2000,25,80,50,80,10,3,30,29,12.6,abc,"));
+    TEST_ASSERT_EQUAL_UINT16(2000, ems.rpm);
 }
 
 void test_rbems_short_sentence_leaves_remaining_fields_untouched(void)
@@ -221,7 +374,8 @@ void test_max_length_input_does_not_overflow(void)
 {
     char big[255];
     memset(big, 'A', sizeof(big));
-    memcpy(big, "$RBEMS,2450,28,85,62,90,15,45,124", 33);
+    /* Ended by its line end: a field running into the A's is not a number */
+    memcpy(big, "$RBEMS,2450,28,85,62,90,15,45,124\r\n", 35);
     TEST_ASSERT_EQUAL_UINT8(1, RB04_NMEA_EMS_ParseData((const uint8_t *)big, 255, &ems));
     TEST_ASSERT_EQUAL_UINT16(2450, ems.rpm);
 }
@@ -300,6 +454,12 @@ void test_rbsim_rb04_every_line_is_parsed(void)
     ems.obsoleteData = 30;
     TEST_ASSERT_EQUAL_INT(rb04.count, replay_rb04());
     TEST_ASSERT_EQUAL_UINT8(0, ems.obsoleteData);
+    /* Every value the recording sends is available: not the battery, which
+     * it never sends, nor the coolant temperature, which it sends empty */
+    TEST_ASSERT_EQUAL_HEX16(ALL_EMS_FIELDS & ~(1u << RB04_EMS_FIELD_BATTERY) & ~(1u << RB04_EMS_FIELD_COOLANT_T),
+                            ems.emsAvailable);
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES, ems.chtAvailable);
+    TEST_ASSERT_EQUAL_HEX8(ALL_PROBES, ems.egtAvailable);
 }
 
 /* Every $RBEMS field the recording carries, and the $RBCYL ones */
@@ -351,7 +511,19 @@ int main(void)
     RUN_TEST(test_rbems_with_crlf);
     RUN_TEST(test_rbems_negative_outside_temperature);
     RUN_TEST(test_rbems_decimal_part_is_truncated);
-    RUN_TEST(test_rbems_empty_fields_parse_as_zero);
+    RUN_TEST(test_rbems_full_sentence_marks_every_field_available);
+    RUN_TEST(test_nothing_is_available_before_a_sentence);
+    RUN_TEST(test_rbems_empty_fields_keep_the_values_and_mark_them_not_available);
+    RUN_TEST(test_rbems_oat_only_from_an_rb11_keeps_rpm_and_the_rest);
+    RUN_TEST(test_rbems_empty_battery_keeps_it_and_marks_it_not_available);
+    RUN_TEST(test_rbems_a_field_reads_again_after_an_empty_one);
+    RUN_TEST(test_rbems_fields_past_the_end_keep_their_availability);
+    RUN_TEST(test_rbcyl_two_empty_probes_keep_their_values_and_mark_them_not_available);
+    RUN_TEST(test_rbcyl_empty_last_field_marks_that_probe_not_available);
+    RUN_TEST(test_rbcyl_full_sentence_marks_every_probe_available);
+    RUN_TEST(test_a_field_that_is_not_a_number_drops_the_whole_sentence);
+    RUN_TEST(test_a_dropped_sentence_does_not_stop_the_next_one);
+    RUN_TEST(test_extra_fields_are_not_checked);
     RUN_TEST(test_rbems_short_sentence_leaves_remaining_fields_untouched);
     RUN_TEST(test_rbems_extra_fields_are_ignored);
     RUN_TEST(test_rbcyl_full_sentence);

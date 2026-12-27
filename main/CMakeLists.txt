@@ -1,3 +1,6 @@
+# RB_TRAFFIC_SRCS and RB_BLUETOOTH_SRCS: the public stubs, or the closed sources
+include("${CMAKE_CURRENT_LIST_DIR}/RBCommercial.cmake")
+
 idf_component_register(
                         SRCS  "main.c" 
                               "EXIO/TCA9554PWR.c"
@@ -18,6 +21,7 @@ idf_component_register(
                               "RB/RB02_Altimeter.c"
                               "RB/RB02_Gyro.c"
                               "RB/RB02_GPSDiag.c"
+                              "RB/RB02_RBDia.c"
                               "RB/RB02_Setup.c"
                               "RB/RB02_Console.c"
                               "RB/RB02_GUIHelpers.c"
@@ -40,16 +44,14 @@ idf_component_register(
                               "RB/Vendor.c"
                               "RB/madgwick.c"
                               "RB/RB02_AttitudeMath.c"
-                              "RB/RB05_FlarmParser.c"
-                              "RB/RB05_Traffic.c"
-                              "RB/RB05_Radar.c"
+                              ${RB_TRAFFIC_SRCS}
                               "RB/RB09_Slave.c"
                               "RB/RB02_NavCore.c"
                               "RB/RB02_Knob.c"
                               "RB/RB02_DriverAttitude.c"
                               "RB/RB02_DriverFactory.c"
                               "Buzzer/Buzzer.c"
-                              "Bluetooth/RB05_ESP_Bluetooth.c"
+                              ${RB_BLUETOOTH_SRCS}
                               "BMP280/BMP280.c"
                               "BME680/BME680.c"
                               "BAT_Driver/BAT_Driver.c"
@@ -85,4 +87,9 @@ idf_component_register(
 #   idf.py -DJOINED_DISCORD=1 app
 if(JOINED_DISCORD)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE JOINED_DISCORD=1)
+endif()
+
+if(RB_COMMERCIAL_DIR)
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${RB_COMMERCIAL_DIR}/RB")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE RB_COMMERCIAL_SOURCES=1)
 endif()

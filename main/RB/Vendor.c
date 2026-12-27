@@ -53,6 +53,7 @@ void nvsStorePCal();
 void nvsStoreSpeedArc();
 void nvsStoreFilters();
 void nvsStoreGyroCalibration();
+void nvsStoreBMPAddress(uint8_t address);
 
 RB02_Status *VendorMakeDefaultsDefaultWithConfig(RB02_Status *config){
     config->settingsAutoQNH = 1;
@@ -70,17 +71,27 @@ void VendorMakeDefaultsDefault()
     GMeterScale = 3;
 
     // Example configuration for Limbach engine
-    FilterMoltiplierOutput = 5.0;
-    FilterMoltiplier = 2.0;
-    FilterMoltiplierGyro = 4.0;
-    AttitudeBalanceAlpha = 1.0/230.0;
+    FilterMoltiplierOutput = VENDOR_DEFAULT_FILTER_OUTPUT;
+    FilterMoltiplier = VENDOR_DEFAULT_FILTER_ACC;
+    FilterMoltiplierGyro = VENDOR_DEFAULT_FILTER_GYRO;
+    AttitudeBalanceAlpha = VENDOR_DEFAULT_FILTER_ATTITUDE / 250.0;
     DriverLoopMilliseconds = 40;
 
     singletonConfig()->GyroHardwareCalibration.x = 0;
     singletonConfig()->GyroHardwareCalibration.y = 0;
     singletonConfig()->GyroHardwareCalibration.z = 0;
     singletonConfig()->bmp280override = 0;
-    singletonConfig()->settingsAutoQNH = 0;
+
+    // The same speed arcs as a new device (RB02.c)
+    degreeStart = 0;
+    degreeEnd = 320;
+    speedKtStart = 0;
+    speedKtEnd = 200;
+    speedWhite = 60;
+    speedGreen = 105;
+    speedYellow = 225;
+    speedRed = 315;
+
 #ifdef RB02_ESP_BLUETOOTH
     singletonConfig()->settingsBluetoothEnabled = 0;
 #endif
@@ -109,6 +120,7 @@ void VendorMakeDefaults()
     nvsStorePCal();
     nvsStoreFilters();
     nvsStoreGyroCalibration();
+    nvsStoreBMPAddress(VENDOR_DEFAULT_BMP280_ADDRESS);
 }
 #endif
 #if ENABLE_VENDOR == RB_VENDOR_2
@@ -120,6 +132,7 @@ void VendorMakeDefaults()
     nvsStorePCal();
     nvsStoreFilters();
     nvsStoreGyroCalibration();
+    nvsStoreBMPAddress(VENDOR_DEFAULT_BMP280_ADDRESS);
 }
 #endif
 #if ENABLE_VENDOR == RB_VENDOR_3
@@ -131,5 +144,6 @@ void VendorMakeDefaults()
     nvsStorePCal();
     nvsStoreFilters();
     nvsStoreGyroCalibration();
+    nvsStoreBMPAddress(VENDOR_DEFAULT_BMP280_ADDRESS);
 }
 #endif

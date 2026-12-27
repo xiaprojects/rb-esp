@@ -59,11 +59,12 @@ jobs:
       - name: Build
         run: cmake --build build/host-tests --parallel
 
-      # A suite CMake decided to skip would otherwise pass silently.
+      # A suite CMake decided to skip would otherwise pass silently. Not test_traffic:
+      # the traffic sources are closed and this checkout has only their stubs.
       - name: Check every suite was enabled
         run: |
           missing=0
-          for t in test_madgwick test_guihelpers test_ems_parser test_ec11 test_traffic test_gps test_slave test_compass; do
+          for t in test_madgwick test_guihelpers test_ems_parser test_ec11 test_gps test_slave test_compass test_rbdia; do
             if [ ! -x "build/host-tests/$t" ]; then
               echo "::error title=Suite not built::$t"
               missing=1

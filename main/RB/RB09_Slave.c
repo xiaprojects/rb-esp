@@ -463,7 +463,15 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
                 slave->beta = values[16];
                 slave->turnRate = values[RB09_RBATT_TURN_RATE];
                 slave->turnRatePresent = RB09_PRESENT(valid, RB09_RBATT_TURN_RATE);
-                slave->attitudeTick = esp_timer_get_time();
+                // Without both roll and pitch the master has no attitude: an
+                // RB-11 sends them empty while it settles or without a GNSS
+                // fix, and 0, 0 would show a healthy level attitude. INOP at
+                // once, not after the timeout. The rest goes with it: the
+                // loop takes nothing from a stale attitude.
+                if (RB09_PRESENT(valid, 0) && RB09_PRESENT(valid, 1))
+                    slave->attitudeTick = esp_timer_get_time();
+                else
+                    slave->attitudeTick = 0;
                 parsed++;
             }
             else

@@ -24,6 +24,7 @@
 #include "fixture_lines.h"
 #include "RB02_Config.h"
 #include "RB02_GUIHelpers.h"
+#include "RB02_RBDia.h"
 
 /* ---- What the rest of RB02.c would define ----------------------------------- */
 uint8_t Operative_GPS;
