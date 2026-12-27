@@ -881,6 +881,11 @@ void test_unrelated_sentences_are_ignored(void)
     TEST_ASSERT_EQUAL_UINT8(0, parse(sealed("$RBATTX,1,2,3,0,0,1,0,0,0")));
     TEST_ASSERT_EQUAL_UINT8(0, parse(sealed("$RBAI,29.92,29.92,15,0")));
     TEST_ASSERT_EQUAL_UINT8(0, parse("help"));
+    /* Covers: RBP-008-24. The hello of an RB-02 and of an RB-01 */
+    TEST_ASSERT_EQUAL_UINT8(0, parse("$RBDSP,2,28,1.7.5,TMIAGU,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812,1,21F,esp32s3,RB-02-TOUCH-30hz-USB-2.8-20MHz*7C"));
+    TEST_ASSERT_EQUAL_UINT8(0, parse("$RBDSP,1,,v2.4.3,,,,,5400,,,,,,,1,0,,*25"));
+    TEST_ASSERT_EQUAL_INT64(0, slave->attitudeTick);
+    TEST_ASSERT_EQUAL_INT64(0, slave->airTick);
     /* Not ours, so not counted as damaged */
     TEST_ASSERT_EQUAL_UINT16(0, slave->rejected);
 }

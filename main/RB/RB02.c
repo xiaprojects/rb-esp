@@ -495,9 +495,19 @@ static void RB02_PrintDeviceStatusIfDue(void)
       .operative = operative,
       .minFreeHeap = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
       .sdFreeMiB = SD_FreeSpaceMiB(),
+      .protocolVersion = RB02_DEVICE_PROTOCOL_VERSION,
+      .commandGroups = 0,
+#ifdef CONFIG_IDF_TARGET
+      .chip = CONFIG_IDF_TARGET,
+#endif
+      .image = RB_IMAGE_ID,
   };
-  char buf[160];
-  RB02_FormatDeviceStatus(buf, sizeof(buf), &status);
+  char buf[RB02_DEVICE_STATUS_SIZE];
+  int length = RB02_FormatDeviceStatus(buf, sizeof(buf), &status);
+  if (length < 0 || length >= (int)sizeof(buf))
+  {
+    return; // a cut image name with a good checksum would name another firmware
+  }
   printf("%s*%02X\n", buf, nmeaChecksum(buf));
 }
 

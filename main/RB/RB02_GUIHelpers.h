@@ -89,7 +89,7 @@ float RB02_CH32BatteryVolts(uint16_t raw);
 // "Enable NMEA Output" says, so a host attaching mid-flight learns what it
 // talks to. Fields are only ever appended, never reordered:
 //
-// $RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812*hh
+// $RBDSP,2,28,1.7.5,TMI,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812,1,0,esp32s3,RB-02-TOUCH-30hz-GPS-2.8-20MHz*hh
 //
 //  1 2             product line (RB_PRODUCT_LINE)
 //  2 28            display (RB_02_DISPLAY_SIZE)
@@ -108,6 +108,15 @@ float RB02_CH32BatteryVolts(uint16_t raw);
 // 12 7             operative mask, hex: RB02_DEVICE_OPERATIVE_*
 // 13 183420        lowest free internal heap since boot, bytes
 // 14 29812         SD card free space, MiB, 0 if no card is mounted
+//    --- 1.7.5, RBP-008: rb-platform docs/remote-commands.md ---
+// 15 1             protocol version of $RBDSP and $RBCMD
+// 16 0             $RBCMD command groups obeyed, hex: 0, none yet
+// 17 esp32s3       chip (CONFIG_IDF_TARGET)
+// 18 RB-02-...     image name (RB_IMAGE_ID): which firmware file this is, the
+//                  only field that tells every variant apart. Empty = unknown
+#define RB02_DEVICE_PROTOCOL_VERSION 1
+// Buffer for the sentence with every field at its longest
+#define RB02_DEVICE_STATUS_SIZE 256
 #define RB02_DEVICE_STATUS_PERIOD_US 10000000LL
 #define RB02_DEVICE_OPERATIVE_BAROMETER 0x01
 #define RB02_DEVICE_OPERATIVE_GPS 0x02
@@ -129,8 +138,13 @@ typedef struct
     uint8_t operative;
     uint32_t minFreeHeap;
     uint32_t sdFreeMiB;
+    int protocolVersion;
+    uint32_t commandGroups;
+    const char *chip;
+    const char *image;
 } RB02_DeviceStatus;
-// The sentence without "*hh" and line ending, as snprintf() returns its length.
+// The sentence without "*hh" and line ending, as snprintf() returns its length:
+// size or more means cut, and a cut image name must never be sent.
 int RB02_FormatDeviceStatus(char *buf, size_t size, const RB02_DeviceStatus *status);
 // 1 when $RBDSP is due at nowUs (esp_timer_get_time()), and *lastUs moves to
 // nowUs; *lastUs = 0 means never sent, so the first call is due.

@@ -55,6 +55,10 @@ if /I "%TEMPLATE:~-2%"=="P4" (
 
 copy /Y "%SOURCE%" "main\RB\BuildMachine.h" >nul
 echo #define RB_VERSION "%VERSION%" >> "main\RB\BuildMachine.h"
+rem What the device says it is, $RBDSP field 18: the file name without the version
+set "IMAGE_NAME=%OUT_PREFIX%%TEMPLATE%"
+if defined PIXEL_CLOCK set "IMAGE_NAME=%IMAGE_NAME%-%PIXEL_CLOCK%MHz"
+echo #define RB_IMAGE_NAME "%IMAGE_NAME%" >> "main\RB\BuildMachine.h"
 if defined PIXEL_CLOCK (
   echo #define EXAMPLE_LCD_PIXEL_CLOCK_MHZ %PIXEL_CLOCK% >> "main\RB\BuildMachine.h"
 )

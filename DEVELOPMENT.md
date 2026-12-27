@@ -32,6 +32,10 @@ source ~/.espressif/tools/activate_idf_v5.5.5.sh                  # or export.sh
 PIXEL_CLOCKS=20 ./BuildMachine-2.0.sh "RB-02-TOUCH-30hz-GPS-2.8"  # image in build/RB-<version>/pixelclock-20/
 ```
 
+The script also writes `RB_IMAGE_NAME`, the file name without the version and with the pixel clock. The device sends it in `$RBDSP`
+field 18, and an update is found by it: never rename a released variant. Without the closed sources it ends in `-public`; built
+by hand it is empty.
+
 **Screens.** `CLAUDE.md` describes a simulator that draws the screens on a computer. On 2026-12-25 only its README is
 published, so check a changed screen on the display.
 
