@@ -103,6 +103,22 @@ typedef struct {
 
 #ifdef RB_ENABLE_EMS
 #define RB_EMS_VERTICAL_BARS_NUMBER 4
+// $RBEMS field positions, also the bits of RB04_EMSData.emsAvailable
+enum
+{
+    RB04_EMS_FIELD_RPM,
+    RB04_EMS_FIELD_MAP,
+    RB04_EMS_FIELD_OIL_T,
+    RB04_EMS_FIELD_OIL_P,
+    RB04_EMS_FIELD_COOLANT_T,
+    RB04_EMS_FIELD_OUT_T,
+    RB04_EMS_FIELD_FUEL_P,
+    RB04_EMS_FIELD_FUEL_1,
+    RB04_EMS_FIELD_FUEL_2,
+    RB04_EMS_FIELD_BATTERY,
+    RB04_EMS_FIELD_COUNT
+};
+#define RB04_EMS_AVAILABLE(mask, bit) ((((mask) >> (bit)) & 1) != 0)
 typedef struct
 {
     uint16_t rpm;
@@ -118,6 +134,12 @@ typedef struct
     int16_t chtCelsius[RB_EMS_VERTICAL_BARS_NUMBER];
     int16_t egtCelsius[RB_EMS_VERTICAL_BARS_NUMBER];
     uint8_t obsoleteData; /* Incremented at each update, used to detect if data is fresh or not */
+    /* A bit per value, set by a number and cleared by an empty field (a lost
+     * probe, or a sender without that sensor): the screen shows "---" when clear.
+     * All clear at boot, before any EMS sentence. See RB04_NMEA_Parser.c */
+    uint16_t emsAvailable; /* bit RB04_EMS_FIELD_* */
+    uint8_t chtAvailable;  /* bit per cylinder */
+    uint8_t egtAvailable;
 } RB04_EMSData;
 #endif
 
@@ -194,9 +216,6 @@ typedef struct
 #endif
 #ifdef RB_ENABLE_ALT
     RB02_AltimeterAnalog altimeterAnalog;
-#endif
-#ifdef RB_ENABLE_CONSOLE
-    lv_obj_t *console;
 #endif
     lv_obj_t *Loading_slider;
 #ifdef RB_ENABLE_EMS

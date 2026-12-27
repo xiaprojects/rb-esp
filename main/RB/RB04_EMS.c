@@ -352,6 +352,36 @@ lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status)
     return parent;
 }
 
+/* A gauge whose sensor sent an empty field: shows "---", never 0 or the last value */
+#define RB04_EMS_VALUE_INOP INT16_MIN
+
+/* One of the four numbers, redrawn only when it changes */
+static void RB04_EMS_SetNumber(RB04_EMSSWidget *w, uint8_t available, int32_t value, uint8_t isTemperature, uint8_t fahrenheit)
+{
+    if (w->display == NULL)
+        return;
+    if (!available)
+    {
+        if (w->value != RB04_EMS_VALUE_INOP)
+        {
+            lv_label_set_text(w->display, "---");
+            w->value = RB04_EMS_VALUE_INOP;
+        }
+        return;
+    }
+    if (w->value == (int16_t)value)
+        return;
+    char buf[24];
+    if (isTemperature && fahrenheit)
+        snprintf(buf, sizeof(buf), "%d°", (int)(value * 9.0f / 5.0f + 32.0f + 0.5f));
+    else if (isTemperature)
+        snprintf(buf, sizeof(buf), "%d°", (int)value);
+    else
+        snprintf(buf, sizeof(buf), "%d", (int)value);
+    lv_label_set_text(w->display, buf);
+    w->value = (int16_t)value;
+}
+
 void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
 {
     if (status == NULL || newEmsData == NULL)
@@ -361,60 +391,12 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
     if (emsStatus == NULL)
         return;
     char buf[24];
-    if (status->ui.displayFarenheit)
-    {
-        if (emsStatus->topLeft.display && emsStatus->topLeft.value != newEmsData->oilTemperature)
-        {
-            snprintf(buf, sizeof(buf), "%d°", (int)(newEmsData->oilTemperature * 9.0f / 5.0f + 32.0f + 0.5f));
-            lv_label_set_text(emsStatus->topLeft.display, buf);
-            emsStatus->topLeft.value = newEmsData->oilTemperature;
-        }
-        if (emsStatus->topRight.display && emsStatus->topRight.value != newEmsData->manifoldPressure)
-        {
-            snprintf(buf, sizeof(buf), "%d", newEmsData->manifoldPressure);
-            lv_label_set_text(emsStatus->topRight.display, buf);
-            emsStatus->topRight.value = newEmsData->manifoldPressure;
-        }
-        if (emsStatus->bottomLeft.display && emsStatus->bottomLeft.value != newEmsData->outTemperature)
-        {
-            snprintf(buf, sizeof(buf), "%d°", (int)(newEmsData->outTemperature * 9.0f / 5.0f + 32.0f + 0.5f));
-            lv_label_set_text(emsStatus->bottomLeft.display, buf);
-            emsStatus->bottomLeft.value = newEmsData->outTemperature;
-        }
-        if (emsStatus->bottomRight.display && emsStatus->bottomRight.value != newEmsData->rpm)
-        {
-            snprintf(buf, sizeof(buf), "%d", newEmsData->rpm);
-            lv_label_set_text(emsStatus->bottomRight.display, buf);
-            emsStatus->bottomRight.value = newEmsData->rpm;
-        }
-    }
-    else
-    {
-        if (emsStatus->topLeft.display && emsStatus->topLeft.value != newEmsData->oilTemperature)
-        {
-            snprintf(buf, sizeof(buf), "%d°", newEmsData->oilTemperature);
-            lv_label_set_text(emsStatus->topLeft.display, buf);
-            emsStatus->topLeft.value = newEmsData->oilTemperature;
-        }
-        if (emsStatus->topRight.display && emsStatus->topRight.value != newEmsData->manifoldPressure)
-        {
-            snprintf(buf, sizeof(buf), "%d", newEmsData->manifoldPressure);
-            lv_label_set_text(emsStatus->topRight.display, buf);
-            emsStatus->topRight.value = newEmsData->manifoldPressure;
-        }
-        if (emsStatus->bottomLeft.display && emsStatus->bottomLeft.value != newEmsData->outTemperature)
-        {
-            snprintf(buf, sizeof(buf), "%d°", newEmsData->outTemperature);
-            lv_label_set_text(emsStatus->bottomLeft.display, buf);
-            emsStatus->bottomLeft.value = newEmsData->outTemperature;
-        }
-        if (emsStatus->bottomRight.display && emsStatus->bottomRight.value != newEmsData->rpm)
-        {
-            snprintf(buf, sizeof(buf), "%d", newEmsData->rpm);
-            lv_label_set_text(emsStatus->bottomRight.display, buf);
-            emsStatus->bottomRight.value = newEmsData->rpm;
-        }
-    }
+    uint8_t fahrenheit = status->ui.displayFarenheit;
+    uint16_t available = newEmsData->emsAvailable;
+    RB04_EMS_SetNumber(&emsStatus->topLeft, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_OIL_T), newEmsData->oilTemperature, 1, fahrenheit);
+    RB04_EMS_SetNumber(&emsStatus->topRight, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_MAP), newEmsData->manifoldPressure, 0, fahrenheit);
+    RB04_EMS_SetNumber(&emsStatus->bottomLeft, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_OUT_T), newEmsData->outTemperature, 1, fahrenheit);
+    RB04_EMS_SetNumber(&emsStatus->bottomRight, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_RPM), newEmsData->rpm, 0, fahrenheit);
     const lv_coord_t bar_w = RB_EMS_VERTICAL_BAR_WIDTH;
     const lv_coord_t bar_h = RB_EMS_VERTICAL_BAR_HEIGHT;
 
@@ -431,12 +413,29 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
             tempC = newEmsData->chtCelsius[sensor];
         else
             tempC = newEmsData->egtCelsius[sensor];
+        uint8_t probeAvailable = RB04_EMS_AVAILABLE(isCHT ? newEmsData->chtAvailable : newEmsData->egtAvailable, sensor);
+
+        /* Lost probe: an empty bar, "---" and no trend, kept until it reads again.
+         * The maximum line stays: it is what the probe saw before. */
+        if (!probeAvailable)
+        {
+            if (w->value != RB04_EMS_VALUE_INOP)
+            {
+                lv_obj_set_size(w->barFill, bar_w, 0);
+                if (w->label)
+                    lv_label_set_text(w->label, "---");
+                if (w->triangleDirection)
+                    lv_label_set_text(w->triangleDirection, "");
+                w->value = RB04_EMS_VALUE_INOP;
+            }
+            continue;
+        }
 
         /* convert to Fahrenheit for scale mapping */
         int16_t tempF = (int16_t)(tempC * 9.0f / 5.0f + 32.0f + 0.5f);
 
         /* Optimization: skip redraw for small fluctuations (<5°) */
-        if (w->value != 0)
+        if (w->value != 0 && w->value != RB04_EMS_VALUE_INOP)
         {
             int16_t d = tempF - w->value;
             if (d < 0)

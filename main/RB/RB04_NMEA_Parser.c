@@ -58,6 +58,7 @@ The order RB-01 (roastbeef main/ems.go makeRBEMSString) sends. Where:
 - 79 = Fuel 2
 - 12.6 = Battery Voltage, volts with one decimal (sent by RB-01 since #139;
          older RB-01s stop at Fuel 2 and the field stays untouched)
+- An empty field is no reading, see below
 - *hh = Checksum
 
 $RBCYL,123,135,100,120,700,750,735,800*hh
@@ -74,85 +75,183 @@ Where:
 - *hh = Checksum
 
 */
-static int16_t parse_int_token(const char *s, size_t len)
+/*
+Empty fields. An RB-11 EMS node (rb-remote-sensor, docs/protocol.md) leaves a
+field empty when its probe is open, shorted or missing, and sends only the OAT
+in $RBEMS:
+
+$RBEMS,,,,,,21,,,,*hh
+$RBCYL,145,,138,140,612,,640,655*hh
+
+An empty field is no reading: the value is left as it was and its bit in
+emsAvailable / chtAvailable / egtAvailable is cleared, so the screen shows "---"
+for that gauge rather than 0 or a frozen value. A field past the end of the
+sentence (an RB-01 before #139 stops at Fuel 2) is not mentioned at all: value
+and bit stay as they were. A field that is not a number ("x", "NaN", "1e3")
+drops the whole sentence, as RB-01 does: nothing in it is written.
+*/
+
+/* One field of the sentence: where it starts and how long it is */
+typedef struct
 {
-    if (s == NULL || len == 0)
-        return 0;
-    int sign = 1;
+    const char *s;
+    size_t len;
+} RB04_Field;
+
+#define RB04_MAX_FIELDS 12
+
+/* Splits the fields that start at q, up to '*', a line end, another '$' or the
+ * end of the buffer. Returns how many there are, at most max: later ones are
+ * ignored. *end is where the sentence stopped. */
+static int RB04_SplitFields(const char *q, RB04_Field *fields, int max, const char **end)
+{
+    int count = 0;
+    const char *tok = q;
+    for (;; q++)
+    {
+        char c = *q;
+        if (c != ',' && c != '\0' && c != '\r' && c != '\n' && c != '*' && c != '$')
+            continue;
+        if (count < max)
+        {
+            fields[count].s = tok;
+            fields[count].len = (size_t)(q - tok);
+            count++;
+        }
+        if (c != ',')
+            break;
+        tok = q + 1;
+    }
+    *end = q;
+    return count;
+}
+
+/* "[-]digits[.digits]" into tenths: "12.6" -> 126, "12" -> 120, "12." -> 120,
+ * "-0.5" -> -5, further decimals dropped. Returns 0 for an empty field or one
+ * that is not such a number, or whose whole part does not fit an int16_t. */
+static uint8_t RB04_ParseTenths(const char *s, size_t len, int32_t *tenths)
+{
     size_t i = 0;
-    if (s[0] == '-')
+    int32_t sign = 1;
+    if (i < len && s[i] == '-')
     {
         sign = -1;
-        i = 1;
-    }
-    int16_t value = 0;
-    for (; i < len; i++)
-    {
-        char c = s[i];
-        if (c == '.' || c == '*' || c == '\r' || c == '\n')
-            break;
-        if (c < '0' || c > '9')
-            break;
-        value = value * 10 + (c - '0');
-    }
-    return sign * value;
-}
-
-/* Tenths: "12.6" -> 126, "12" -> 120, "-0.5" -> -5. Further decimals are dropped. */
-static int16_t parse_tenths_token(const char *s, size_t len)
-{
-    int16_t value = parse_int_token(s, len) * 10;
-    size_t i = 0;
-    while (i < len && s[i] != '.')
         i++;
-    if (i + 1 < len && s[i + 1] >= '0' && s[i + 1] <= '9')
-    {
-        int16_t tenth = s[i + 1] - '0';
-        value += (s[0] == '-') ? -tenth : tenth;
     }
-    return value;
+    int32_t whole = 0;
+    uint8_t digits = 0;
+    for (; i < len && s[i] >= '0' && s[i] <= '9'; i++)
+    {
+        whole = whole * 10 + (s[i] - '0');
+        if (++digits > 5 || whole > 32767)
+            return 0;
+    }
+    if (digits == 0)
+        return 0;
+    int32_t tenth = 0;
+    if (i < len && s[i] == '.')
+    {
+        i++;
+        if (i < len && s[i] >= '0' && s[i] <= '9')
+            tenth = s[i] - '0';
+        while (i < len && s[i] >= '0' && s[i] <= '9')
+            i++;
+    }
+    if (i != len)
+        return 0;
+    *tenths = sign * (whole * 10 + tenth);
+    return 1;
 }
 
-/* One $RBEMS field into emsData, by its position after the sentence name. */
-static void RB04_EMS_SetField(RB04_EMSData *emsData, int field, const char *tok, size_t len)
+/* Every known field empty or a number: the condition for using the sentence.
+ * Fields past `known` are not read, so a newer sender may append others. */
+static uint8_t RB04_FieldsAreValid(const RB04_Field *fields, int count, int known)
 {
-    if (field == 9)
+    int32_t tenths;
+    for (int n = 0; n < count && n < known; n++)
     {
-        emsData->batteryVoltage = (uint16_t)parse_tenths_token(tok, len);
-        return;
+        if (fields[n].len != 0 && RB04_ParseTenths(fields[n].s, fields[n].len, &tenths) == 0)
+            return 0;
     }
-    int16_t val = parse_int_token(tok, len);
+    return 1;
+}
+
+/* One $RBEMS field into emsData, by its position after the sentence name.
+ * Whole numbers truncate toward zero: "2450.7" is 2450 rpm. */
+static void RB04_EMS_SetField(RB04_EMSData *emsData, int field, int32_t tenths)
+{
+    int16_t val = (int16_t)(tenths / 10);
     switch (field)
     {
-    case 0:
+    case RB04_EMS_FIELD_RPM:
         emsData->rpm = (uint16_t)val;
         break;
-    case 1:
+    case RB04_EMS_FIELD_MAP:
         emsData->manifoldPressure = (uint8_t)val;
         break;
-    case 2:
+    case RB04_EMS_FIELD_OIL_T:
         emsData->oilTemperature = val;
         break;
-    case 3:
+    case RB04_EMS_FIELD_OIL_P:
         emsData->oilPressure = (uint8_t)val;
         break;
-    case 4:
+    case RB04_EMS_FIELD_COOLANT_T:
         emsData->coolantTemperature = val;
         break;
-    case 5:
+    case RB04_EMS_FIELD_OUT_T:
         emsData->outTemperature = val;
         break;
-    case 6:
+    case RB04_EMS_FIELD_FUEL_P:
         emsData->fuelPressure = (uint8_t)val;
         break;
-    case 7:
+    case RB04_EMS_FIELD_FUEL_1:
         emsData->fuel1 = (uint8_t)val;
         break;
-    case 8:
+    case RB04_EMS_FIELD_FUEL_2:
         emsData->fuel2 = (uint8_t)val;
+        break;
+    case RB04_EMS_FIELD_BATTERY:
+        emsData->batteryVoltage = (uint16_t)tenths;
         break;
     default:
         break;
+    }
+}
+
+static void RB04_EMS_Apply(RB04_EMSData *emsData, const RB04_Field *fields, int count)
+{
+    for (int n = 0; n < count && n < RB04_EMS_FIELD_COUNT; n++)
+    {
+        int32_t tenths;
+        if (fields[n].len == 0)
+        {
+            emsData->emsAvailable &= (uint16_t)~(1u << n);
+            continue;
+        }
+        RB04_ParseTenths(fields[n].s, fields[n].len, &tenths);
+        RB04_EMS_SetField(emsData, n, tenths);
+        emsData->emsAvailable |= (uint16_t)(1u << n);
+    }
+}
+
+static void RB04_CYL_Apply(RB04_EMSData *emsData, const RB04_Field *fields, int count)
+{
+    for (int n = 0; n < count && n < RB_EMS_VERTICAL_BARS_NUMBER * 2; n++)
+    {
+        int probe = n % RB_EMS_VERTICAL_BARS_NUMBER;
+        // chtCelsius is int16_t: cylinder head temperatures pass 255 C
+        // routinely, so do not narrow to uint8_t here.
+        int16_t *value = (n < RB_EMS_VERTICAL_BARS_NUMBER) ? &emsData->chtCelsius[probe] : &emsData->egtCelsius[probe];
+        uint8_t *available = (n < RB_EMS_VERTICAL_BARS_NUMBER) ? &emsData->chtAvailable : &emsData->egtAvailable;
+        int32_t tenths;
+        if (fields[n].len == 0)
+        {
+            *available &= (uint8_t)~(1u << probe);
+            continue;
+        }
+        RB04_ParseTenths(fields[n].s, fields[n].len, &tenths);
+        *value = (int16_t)(tenths / 10);
+        *available |= (uint8_t)(1u << probe);
     }
 }
 
@@ -168,77 +267,26 @@ uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *
     buf[copyLen] = '\0';
 
     uint8_t parsed = 0;
+    RB04_Field fields[RB04_MAX_FIELDS];
 
     const char *p = buf;
     while ((p = strchr(p, '$')) != NULL)
     {
-        /* Parse $RBEMS sentence */
-        if (strncmp(p + 1, "RBEMS,", 6) == 0)
+        uint8_t isEMS = strncmp(p + 1, "RBEMS,", 6) == 0;
+        uint8_t isCYL = strncmp(p + 1, "RBCYL,", 6) == 0;
+        if (isEMS || isCYL)
         {
-            const char *q = p + 7; /* start of first numeric field */
-            const char *tok = q;
-            int field = 0;
-            while (*q && *q != '\r' && *q != '\n' && *q != '*')
+            const char *end;
+            int count = RB04_SplitFields(p + 7, fields, RB04_MAX_FIELDS, &end);
+            if (RB04_FieldsAreValid(fields, count, isEMS ? RB04_EMS_FIELD_COUNT : RB_EMS_VERTICAL_BARS_NUMBER * 2))
             {
-                if (*q == ',')
-                {
-                    RB04_EMS_SetField(emsData, field, tok, (size_t)(q - tok));
-                    field++;
-                    tok = q + 1;
-                }
-                q++;
+                if (isEMS)
+                    RB04_EMS_Apply(emsData, fields, count);
+                else
+                    RB04_CYL_Apply(emsData, fields, count);
+                parsed = 1;
             }
-            /* Last token before '*' or EOL */
-            if (tok < q)
-            {
-                RB04_EMS_SetField(emsData, field, tok, (size_t)(q - tok));
-            }
-            parsed = 1;
-            p = q;
-            continue;
-        }
-
-        /* Parse $RBCYL sentence */
-        if (strncmp(p + 1, "RBCYL,", 6) == 0)
-        {
-            const char *q = p + 7; /* start of first numeric field */
-            const char *tok = q;
-            int field = 0;
-            while (*q && *q != '\r' && *q != '\n' && *q != '*')
-            {
-                if (*q == ',')
-                {
-                    int16_t val = parse_int_token(tok, (size_t)(q - tok));
-                    if (field >= 0 && field < RB_EMS_VERTICAL_BARS_NUMBER)
-                    {
-                        emsData->chtCelsius[field] = val;
-                    }
-                    else if (field >= RB_EMS_VERTICAL_BARS_NUMBER && field < RB_EMS_VERTICAL_BARS_NUMBER * 2)
-                    {
-                        emsData->egtCelsius[field - RB_EMS_VERTICAL_BARS_NUMBER] = val;
-                    }
-                    field++;
-                    tok = q + 1;
-                }
-                q++;
-            }
-            /* Last token */
-            if (tok < q)
-            {
-                int val = parse_int_token(tok, (size_t)(q - tok));
-                if (field >= 0 && field < RB_EMS_VERTICAL_BARS_NUMBER)
-                {
-                    // chtCelsius is int16_t: cylinder head temperatures pass
-                    // 255 C routinely, so do not narrow to uint8_t here.
-                    emsData->chtCelsius[field] = (int16_t)val;
-                }
-                else if (field >= RB_EMS_VERTICAL_BARS_NUMBER && field < RB_EMS_VERTICAL_BARS_NUMBER * 2)
-                {
-                    emsData->egtCelsius[field - RB_EMS_VERTICAL_BARS_NUMBER] = (int16_t)val;
-                }
-            }
-            parsed = 1;
-            p = q;
+            p = end;
             continue;
         }
 
