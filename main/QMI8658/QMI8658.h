@@ -150,6 +150,15 @@ uint8_t QMI8658_GyroCalibrationActive(void);
 /* The last event since the previous call, and the window that produced it */
 QMI8658_GyroCalEvent QMI8658_GyroCalibrationTakeEvent(RB02_GyroCal *window);
 
+/*
+ * 1.7.5 #158 1 while the attitude comes from an IMU that answers: the last valid
+ * sample is at most RB02_ATT_MAX_AGE_MS old and the attitude has settled since
+ * the last failure. For the display task: it reads the clock itself, so it
+ * also sees a sensor task that is blocked.
+ */
+#define QMI8658_READ_TIMEOUT_MS 20
+uint8_t QMI8658_AttitudeValid(void);
+
 void QMI8658_Init(void);
 void QMI8658_Loop(void);
 void QMI8658_transmit(uint8_t addr, uint8_t data);
@@ -171,8 +180,9 @@ float getAccZ();
 float getGyroX();
 float getGyroY();
 float getGyroZ();
-void getAccelerometer(void);
-void getGyroscope(void);
+/* buf: the 6 output registers of a read that succeeded */
+void getAccelerometer(const uint8_t buf[6]);
+void getGyroscope(const uint8_t buf[6]);
 void getGFactor(void);
 void getAttitude(void);
 void gyroHardwareCalibrationToZero();

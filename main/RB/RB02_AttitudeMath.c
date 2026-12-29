@@ -110,6 +110,17 @@ float RB02_Att_AlphaForLoad(float gLoad, float alphaBase)
     return 1.0f - (1.0f - alphaBase) * weight;
 }
 
+uint8_t RB02_Att_AgreesWithGravity(const float q[4], const float accel[3])
+{
+    float norm = sqrtf(accel[0] * accel[0] + accel[1] * accel[1] + accel[2] * accel[2]);
+    // gravity in the body: third row of the rotation matrix of q
+    float up = 2.0f * (q[1] * q[3] - q[0] * q[2]) * accel[0] +
+               2.0f * (q[2] * q[3] + q[0] * q[1]) * accel[1] +
+               (1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2])) * accel[2];
+    // false also when any value is NaN
+    return norm > 0.0f && up >= norm * cosf(RB02_ATT_SETTLE_DEG * 3.14159265f / 180.0f);
+}
+
 void RB02_GyroCal_Start(RB02_GyroCal *cal, uint16_t windowSamples)
 {
     if (windowSamples < 4)

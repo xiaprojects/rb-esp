@@ -177,20 +177,37 @@ void I2C_Init(void)
 }
 
 
+// At least one tick, also when CONFIG_FREERTOS_HZ < 1000
+static TickType_t i2c_timeout_ticks(uint32_t TimeoutMs)
+{
+    TickType_t ticks = pdMS_TO_TICKS(TimeoutMs);
+    return ticks > 0 ? ticks : 1;
+}
+
 // Reg addr is 8 bit
 esp_err_t I2C_Write(uint8_t Driver_addr, uint8_t Reg_addr, const uint8_t *Reg_data, uint32_t Length)
+{
+    return I2C_WriteTimeout(Driver_addr, Reg_addr, Reg_data, Length, I2C_MASTER_TIMEOUT_MS);
+}
+
+esp_err_t I2C_WriteTimeout(uint8_t Driver_addr, uint8_t Reg_addr, const uint8_t *Reg_data, uint32_t Length, uint32_t TimeoutMs)
 {
     uint8_t buf[Length+1];
     
     buf[0] = Reg_addr;
     // Copy Reg_data to buf starting at buf[1]
     memcpy(&buf[1], Reg_data, Length);
-    return i2c_master_write_to_device(I2C_MASTER_NUM, Driver_addr, buf, Length+1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
+    return i2c_master_write_to_device(I2C_MASTER_NUM, Driver_addr, buf, Length+1, i2c_timeout_ticks(TimeoutMs));
 }
 
 
 
 esp_err_t I2C_Read(uint8_t Driver_addr, uint8_t Reg_addr, uint8_t *Reg_data, uint32_t Length)
 {
-    return i2c_master_write_read_device(I2C_MASTER_NUM, Driver_addr, &Reg_addr, 1, Reg_data, Length, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
+    return I2C_ReadTimeout(Driver_addr, Reg_addr, Reg_data, Length, I2C_MASTER_TIMEOUT_MS);
+}
+
+esp_err_t I2C_ReadTimeout(uint8_t Driver_addr, uint8_t Reg_addr, uint8_t *Reg_data, uint32_t Length, uint32_t TimeoutMs)
+{
+    return i2c_master_write_read_device(I2C_MASTER_NUM, Driver_addr, &Reg_addr, 1, Reg_data, Length, i2c_timeout_ticks(TimeoutMs));
 }

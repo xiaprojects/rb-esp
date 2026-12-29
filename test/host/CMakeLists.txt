@@ -144,6 +144,14 @@ target_compile_definitions(test_ec11 PRIVATE RB_ENABLE_NavCore=1)
 rb_add_test(test_ms4525do "${RB_MAIN}/MS4525DO/ms4525do_rb.c")
 target_include_directories(test_ms4525do PRIVATE "${RB_MAIN}/I2C_Driver")
 
+# BMP280 barometer on a fake I2C bus: one that stops answering is INOP
+# (the data sheet's formula shifts negative values left, which gcc defines: not checked there)
+if(RB_SANITIZE)
+  set_source_files_properties("${RB_MAIN}/BMP280/BMP280.c" PROPERTIES COMPILE_OPTIONS "-fno-sanitize=shift")
+endif()
+rb_add_test(test_bmp280 "${RB_MAIN}/BMP280/BMP280.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c")
+target_include_directories(test_bmp280 PRIVATE "${RB_MAIN}/BMP280" "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
+
 # RB-09 remote display: $RBATT / $RBAIR -> RB09_SlaveData -> the instrument
 # variables. RB_ENABLE_SLAVE_DEVICE is forced, so it builds on every BuildMachine.h.
 rb_add_test(test_slave "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c" sim/fixture_lines.c)

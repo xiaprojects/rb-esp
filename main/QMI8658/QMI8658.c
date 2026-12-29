@@ -71,7 +71,9 @@
 #include "madgwick.h"
 #include "RB02_AttitudeMath.h"
 #include "nvs.h"
+#include "esp_timer.h"
 #include <math.h>
+#include <string.h>
 #include "RB02_Config.h"
 #include "RB02_DriverFactory.h"
 extern uint8_t EnableAttitudeMadgwick;
@@ -105,6 +107,27 @@ uint8_t Device_addr; // default for SD0/SA0 low, 0x6A if high
 // every access is skipped, the gyro stays at 0 and rb_check_attitude_inop() flags the attitude INOP
 static uint8_t QMI8658_Present = 0;
 #define QMI8658_CTRL9_MAX_POLLS 100
+
+/*
+ * 1.7.5 #158 Health of the sample stream. Everything belongs to the driver task,
+ * except attitudeValidMs, which the display task reads: one aligned 32-bit word.
+ * It is the time of the last new sample whose attitude may be shown, 0 = none
+ * yet. The driver only ever moves it forward: a failure is that it stops.
+ */
+#define QMI8658_RECOVER_MS 3000 // longer than the gyro self calibration at boot, which also stops the data
+static volatile uint32_t attitudeValidMs = 0;
+static uint8_t lastRaw[12];
+static uint8_t sampleSeen = 0;
+static uint32_t lastSampleMs = 0; // last sample used
+static uint32_t lastFreshMs = 0;  // last sample that differs from the one before
+static uint32_t lastRecoverMs = 0;
+static uint8_t attitudeSettling = 0; // a gap: wait until it agrees with gravity
+static float attitudeSettledS = 0;
+static uint8_t gyroBiasLost = 0; // the chip lost its power: GyroBias is not its bias any more
+// Last value written to CTRL1..CTRL7, to set the chip up again when it has lost its power
+static uint8_t ctrlValue[QMI8658_CTRL7 + 1];
+static uint8_t ctrlWritten[QMI8658_CTRL7 + 1];
+static volatile uint8_t gyroHardwareBusy = 0; // the display task has the sensors switched off
 // 1.7.0 Aerobatic grade
 acc_scale_t acc_scale = ACC_RANGE_8G;
 // 1.7.4 128 dps clipped aileron rolls: 512 dps is 0.016 dps per LSB, still well under the noise
@@ -132,9 +155,11 @@ void gyroHardwareCalibrationToZero()
 #ifdef RB_ENABLE_CONSOLE_DEBUG
     printf("Gyro Calibration to Zero... %02X\n", prev_ctrl7);
 #endif
+    gyroHardwareBusy = 1;
     QMI8658_transmit(QMI8658_CTRL7, 0x00);
     QMI8658_CTRL9_Write(0xA2);
     QMI8658_transmit(QMI8658_CTRL7, prev_ctrl7);
+    gyroHardwareBusy = 0;
 }
 
 void gyroHardwareSetCalibration(float x, float y, float z)
@@ -146,6 +171,7 @@ void gyroHardwareSetCalibration(float x, float y, float z)
 #ifdef RB_ENABLE_CONSOLE_DEBUG
     printf("Gyro Calibration to... %f %f %f\n", x, y, z);
 #endif    
+    gyroHardwareBusy = 1;
     QMI8658_transmit(QMI8658_CTRL7, 0x00);
     uint16_t regval[3];
 
@@ -171,6 +197,7 @@ void gyroHardwareSetCalibration(float x, float y, float z)
 
     /* Restore previous CTRL7 */
     QMI8658_transmit(QMI8658_CTRL7, prev_ctrl7);
+    gyroHardwareBusy = 0;
 
 
 #ifdef RB_ENABLE_CONSOLE_DEBUG
@@ -199,6 +226,12 @@ void QMI8658_Init(void)
 {
     uint8_t buf[1];
     Device_addr = QMI8658_L_SLAVE_ADDRESS;
+    attitudeValidMs = 0;
+    sampleSeen = 0;
+    lastRecoverMs = 0;
+    attitudeSettling = 0;
+    gyroBiasLost = 0;
+    memset(ctrlWritten, 0, sizeof(ctrlWritten));
     QMI8658_Present = (I2C_Read(Device_addr, QMI8658_REVISION_ID, buf, 1) == ESP_OK);
     if (!QMI8658_Present)
     {
@@ -373,26 +406,114 @@ static void gyroCalibrationStep(void)
         GyroBias.z = -gyroCal.mean[2];
         gyroCalActive = 0;
         gyroCalEvent = QMI8658_GYROCAL_EVENT_ACCEPTED;
+        if (gyroBiasLost)
+        {
+            gyroBiasLost = 0;
+            attitudeSettledS = 0; // what settled until now had the wrong bias
+        }
         return;
     }
     // Rejected: the previous bias stays, try the next window
     gyroCalEvent = QMI8658_GYROCAL_EVENT_REJECTED;
-    if (gyroCalWindowsLeft > 0 && --gyroCalWindowsLeft == 0)
+    // 1.7.5 #158 Without a bias to go back to it goes on, as on boot
+    if (gyroCalWindowsLeft > 0 && --gyroCalWindowsLeft == 0 && !gyroBiasLost)
     {
         gyroCalActive = 0;
         gyroCalEvent = QMI8658_GYROCAL_EVENT_GAVE_UP;
     }
 }
 
+uint8_t QMI8658_AttitudeValid(void)
+{
+    // In this order: the other way round a sample in between would be from the
+    // future, and its age, unsigned, enormous
+    uint32_t valid = attitudeValidMs;
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    return valid != 0 && now - valid <= RB02_ATT_MAX_AGE_MS;
+}
+
+// The turn since the last sample is unknown
+static void attitudeLost(void)
+{
+    attitudeSettling = 1;
+    attitudeSettledS = 0;
+    if (gyroCalActive)
+        RB02_GyroCal_Start(&gyroCal, gyroCal.window); // no window across a gap
+}
+
+/*
+ * The chip answers, but its data does not change: after a loss of power its
+ * sensors are off. Set it up again as it was, sensors on last. The first
+ * transaction that fails ends it: a failed bus costs one timeout.
+ */
+static void recoverSensor(uint32_t nowMs)
+{
+    static const uint8_t order[] = {QMI8658_CTRL1, QMI8658_CTRL2, QMI8658_CTRL3, QMI8658_CTRL5, QMI8658_CTRL6, QMI8658_CTRL7};
+    if (gyroHardwareBusy || nowMs - lastFreshMs < QMI8658_RECOVER_MS || nowMs - lastRecoverMs < QMI8658_RECOVER_MS)
+        return;
+    lastRecoverMs = nowMs;
+    uint8_t value = 0;
+    if (I2C_ReadTimeout(Device_addr, QMI8658_CTRL7, &value, 1, QMI8658_READ_TIMEOUT_MS) != ESP_OK)
+        return;
+    if (value != ctrlValue[QMI8658_CTRL7] && !gyroBiasLost)
+    {
+        // Its self calibration of the boot is gone too: measure the bias again, as on boot
+        gyroBiasLost = 1;
+        QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_BOOT_WINDOWS);
+    }
+    value = 0;
+    if (I2C_WriteTimeout(Device_addr, QMI8658_CTRL7, &value, 1, QMI8658_READ_TIMEOUT_MS) != ESP_OK)
+        return;
+    for (uint8_t i = 0; i < sizeof(order); i++)
+    {
+        if (ctrlWritten[order[i]] &&
+            I2C_WriteTimeout(Device_addr, order[i], &ctrlValue[order[i]], 1, QMI8658_READ_TIMEOUT_MS) != ESP_OK)
+            return;
+    }
+}
+
+// 1 when this sample may be used
+static uint8_t sampleAccepted(const uint8_t raw[12], uint32_t nowMs)
+{
+    if (sampleSeen && nowMs - lastSampleMs > RB02_ATT_MAX_GAP_MS)
+        attitudeLost();
+    if (!sampleSeen || memcmp(raw, lastRaw, sizeof(lastRaw)) != 0)
+    {
+        memcpy(lastRaw, raw, sizeof(lastRaw));
+        lastFreshMs = nowMs;
+    }
+    else if (nowMs - lastFreshMs > RB02_ATT_MAX_AGE_MS)
+    {
+        attitudeLost(); // the noise of a live sensor always moves some bit
+        return 0;
+    }
+    sampleSeen = 1;
+    lastSampleMs = nowMs;
+    return 1;
+}
+
 void QMI8658_Loop(void)
 {
     if (!QMI8658_Present)
         return;
-    getAccelerometer();
-    getGyroscope();
+    // 1.7.5 #158 Both reads or nothing: after a failed one there is no data in the buffer
+    uint8_t raw[12];
+    if (I2C_ReadTimeout(Device_addr, QMI8658_AX_L, &raw[0], 6, QMI8658_READ_TIMEOUT_MS) != ESP_OK ||
+        I2C_ReadTimeout(Device_addr, QMI8658_GX_L, &raw[6], 6, QMI8658_READ_TIMEOUT_MS) != ESP_OK)
+        return;
+    uint32_t nowMs = (uint32_t)(esp_timer_get_time() / 1000);
+    if (!sampleAccepted(raw, nowMs))
+    {
+        recoverSensor(nowMs);
+        return;
+    }
+    getAccelerometer(&raw[0]);
+    getGyroscope(&raw[6]);
     gyroCalibrationStep();
     getAttitude();
     getGFactor();
+    if (!attitudeSettling && !gyroBiasLost)
+        attitudeValidMs = lastFreshMs;
 }
 
 /**
@@ -402,7 +523,12 @@ void QMI8658_Loop(void)
  */
 void QMI8658_transmit(uint8_t addr, uint8_t data)
 {
-    I2C_Write(Device_addr, addr, &data, 1);
+    if (I2C_Write(Device_addr, addr, &data, 1) == ESP_OK && addr >= QMI8658_CTRL1 && addr <= QMI8658_CTRL7 &&
+        !(addr == QMI8658_CTRL7 && data == 0)) // switched off only during a calibration
+    {
+        ctrlValue[addr] = data;
+        ctrlWritten[addr] = 1;
+    }
 }
 
 /**
@@ -603,11 +729,8 @@ void setState(sensor_state_t state)
     sensor_state = state;
 }
 
-void getAccelerometer(void)
+void getAccelerometer(const uint8_t buf[6])
 {
-
-    uint8_t buf[6];
-    I2C_Read(Device_addr, QMI8658_AX_L, buf, 6);
     Accel.x = (float)((int16_t)((buf[1] << 8) | (buf[0])));
     Accel.y = (float)((int16_t)((buf[3] << 8) | (buf[2])));
     Accel.z = (float)((int16_t)((buf[5] << 8) | (buf[4])));
@@ -693,10 +816,8 @@ int16_t getPitchFromAccel(float ax, float ay, float az)
 
 
 // Guru Meditation Error: Core  0 panic'ed (IntegerDivideByZero). Exception was unhandled.
-void getGyroscope(void)
+void getGyroscope(const uint8_t buf[6])
 {
-    uint8_t buf[6];
-    I2C_Read(Device_addr, QMI8658_GX_L, buf, 6);
     Gyro.x = (float)((int16_t)((buf[1] << 8) | (buf[0])));
     Gyro.y = (float)((int16_t)((buf[3] << 8) | (buf[2])));
     Gyro.z = (float)((int16_t)((buf[5] << 8) | (buf[4])));
@@ -865,8 +986,11 @@ void getAttitude(void)
 {
     static int64_t last = 0;
     int64_t now = esp_timer_get_time();
-    int32_t elapsed = now - last;
+    int64_t elapsed = now - last;
     last = now;
+    // 1.7.5 #158 Not one long step across a gap: this sample's rate is not the rate of the gap
+    if (elapsed > RB02_ATT_MAX_GAP_MS * 1000LL)
+        elapsed = (10 + DriverLoopMilliseconds) * 1000LL;
     invSampleFreq = elapsed/1000000.0;
 
     {
@@ -906,6 +1030,16 @@ void getAttitude(void)
         AttitudeBalanceAlphaAerobatics = RB02_Att_AlphaForLoad(loadFactor, AttitudeBalanceAlpha);
 
         Madgwick_UpdateIMU(gy_rad, gz_rad, gx_rad, ax, ay, az);
+
+        if (attitudeSettling)
+        {
+            float qSettle[4] = {q0, q1, q2, q3};
+            float accel[3] = {ax, ay, az};
+            if (RB02_Att_AgreesWithGravity(qSettle, accel))
+                attitudeSettledS += invSampleFreq;
+            if (attitudeSettledS >= RB02_ATT_SETTLE_S)
+                attitudeSettling = 0;
+        }
 
         // Official setup not working
         /*

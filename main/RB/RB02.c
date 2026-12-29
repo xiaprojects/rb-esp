@@ -2130,13 +2130,32 @@ void uartApplyRates()
 }
 #endif
 
+#if defined(RB_ENABLE_QMI8658) && !defined(RB_ENABLE_SLAVE_DEVICE)
+#define RB_LOCAL_ATTITUDE 1
+#endif
+// 1.7.5 #158 Result of the last rb_check_attitude_inop(): the gyro gives something on all the axes
+static uint8_t attitudeGyroAnswers = 0;
+
+// 1.7.5 #158 At each tick, in the display task: the driver task may be the one that is blocked
+static void rb_update_attitude_inop()
+{
+#ifdef RB_LOCAL_ATTITUDE
+  Operative_Attitude = attitudeGyroAnswers && QMI8658_AttitudeValid();
+#endif
+}
+
 void rb_check_attitude_inop()
 {
-  Operative_Attitude = 1;
+  attitudeGyroAnswers = 1;
   if (GyroFiltered.x == 0 || GyroFiltered.y == 0 || GyroFiltered.z == 0)
   {
-    Operative_Attitude = 0;
+    attitudeGyroAnswers = 0;
   }
+#ifdef RB_LOCAL_ATTITUDE
+  rb_update_attitude_inop();
+#else
+  Operative_Attitude = attitudeGyroAnswers;
+#endif
 
   /* 1.1.24 Calibration is changed. The Community version is simplified
   if (GyroBias.x == 0 || GyroBias.y == 0 || GyroBias.z == 0)
@@ -2268,6 +2287,8 @@ static inline void RB02_GPS_CheckTimeout(void)
 
 void rb_increase_lvgl_tick(lv_timer_t *t)
 {
+  // 1.7.5 #158 First: every screen and $RBATT below use it
+  rb_update_attitude_inop();
 
 #ifdef ENABLE_SCREENSHOTS
   static uint32_t snapTimer = 600;
