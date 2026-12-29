@@ -50,20 +50,22 @@ void Madgwick_UpdateIMU(float gx, float gy, float gz, float ax, float ay, float 
     s3 = 4.0f * q1q1 * q3 - _2q1 * ax + 4.0f * q2q2 * q3 - _2q2 * ay;
 
     norm = sqrtf(s0 * s0 + s1 * s1 + s2 * s2 + s3 * s3);
-    if (norm == 0.0f) return;
-    norm = 1.0f / norm;
+    if (norm != 0.0f) // zero: nothing to correct, but the gyro sample still counts
+    {
+        norm = 1.0f / norm;
 
-    s0 *= norm;
-    s1 *= norm;
-    s2 *= norm;
-    s3 *= norm;
+        s0 *= norm;
+        s1 *= norm;
+        s2 *= norm;
+        s3 *= norm;
 
-    // Apply feedback
-    float beta = 1.0 - AttitudeBalanceAlphaAerobatics;
-    qDot1 -= beta * s0;
-    qDot2 -= beta * s1;
-    qDot3 -= beta * s2;
-    qDot4 -= beta * s3;
+        // Apply feedback
+        float beta = 1.0 - AttitudeBalanceAlphaAerobatics;
+        qDot1 -= beta * s0;
+        qDot2 -= beta * s1;
+        qDot3 -= beta * s2;
+        qDot4 -= beta * s3;
+    }
 
     // Integrate
     q0 += qDot1 * invSampleFreq;

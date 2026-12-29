@@ -38,7 +38,7 @@ the same dialect ESP-IDF uses).
 Tests named `test_known_issue_*` document firmware defects found while writing
 the suite. They `TEST_IGNORE` themselves while the defect is present and become
 ordinary assertions as soon as it is fixed, so they never block CI but are
-visible in every run. One remains, in `test_madgwick`. The two found with the
+visible in every run. None remains: the last one, in `test_madgwick`, was fixed with #159. The two found with the
 RB Simulator recordings were fixed in 1.7.3 and are live assertions now (see
 [RB Simulator recordings](#rb-simulator-recordings)).
 
