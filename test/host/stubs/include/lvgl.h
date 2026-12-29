@@ -69,12 +69,21 @@ typedef struct _lv_obj_t {
     lv_obj_flag_t flags;      /* LV_OBJ_FLAG_* currently set */
     const void *src;          /* last lv_img_set_src */
     char text[512];           /* last lv_label_set_text */
+    lv_color_t bg;            /* last lv_obj_set_style_bg_color */
+    uint32_t state;           /* LV_STATE_* currently set */
     uint32_t align_calls;
     uint32_t text_calls;
     bool in_use;
 } lv_obj_t;
 
 typedef struct { uint16_t i; uint16_t f; } lv_sqrt_res_t;
+
+#define LV_PART_MAIN 0
+#define LV_STATE_CHECKED 1u
+#define LV_SYMBOL_UP "\xEF\x81\xB7"
+#define LV_SYMBOL_DOWN "\xEF\x81\xB8"
+typedef enum { LV_EVENT_CLICKED = 7, LV_EVENT_VALUE_CHANGED = 28 } lv_event_code_t;
+typedef void (*lv_event_cb_t)(lv_event_t *e);
 
 /* objects */
 lv_obj_t *lv_obj_create(lv_obj_t *parent);
@@ -88,12 +97,19 @@ void lv_obj_set_scrollbar_mode(lv_obj_t *obj, lv_scrollbar_mode_t mode);
 void lv_obj_add_flag(lv_obj_t *obj, lv_obj_flag_t f);
 void lv_obj_clear_flag(lv_obj_t *obj, lv_obj_flag_t f);
 bool lv_obj_has_flag(const lv_obj_t *obj, lv_obj_flag_t f);
-/* styles (ignored) */
+/* events are never sent: a test calls the firmware's functions itself */
+lv_obj_t *lv_switch_create(lv_obj_t *parent);
+void lv_obj_add_state(lv_obj_t *obj, uint32_t state);
+uint32_t lv_obj_get_state(const lv_obj_t *obj);
+void lv_obj_add_event_cb(lv_obj_t *obj, lv_event_cb_t cb, lv_event_code_t filter, void *user_data);
+void *lv_event_get_user_data(lv_event_t *e);
+/* styles (ignored, but the background colour) */
 void lv_obj_set_style_bg_color(lv_obj_t *obj, lv_color_t c, lv_style_selector_t sel);
 void lv_obj_set_style_radius(lv_obj_t *obj, lv_coord_t r, lv_style_selector_t sel);
 void lv_obj_set_style_text_font(lv_obj_t *obj, const lv_font_t *f, lv_style_selector_t sel);
 void lv_obj_set_style_text_align(lv_obj_t *obj, lv_text_align_t a, lv_style_selector_t sel);
 void lv_obj_set_style_text_color(lv_obj_t *obj, lv_color_t c, lv_style_selector_t sel);
+void lv_obj_set_style_border_width(lv_obj_t *obj, lv_coord_t w, lv_style_selector_t sel);
 /* image */
 void lv_img_set_src(lv_obj_t *obj, const void *src);
 void lv_img_set_angle(lv_obj_t *obj, int16_t angle);
@@ -101,6 +117,9 @@ void lv_img_set_angle(lv_obj_t *obj, int16_t angle);
 void lv_label_set_text(lv_obj_t *obj, const char *text);
 void lv_label_set_long_mode(lv_obj_t *obj, lv_label_long_mode_t mode);
 /* misc */
+void *lv_mem_alloc(size_t size);
+void lv_memset_00(void *dst, size_t len);
+lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b); /* RGB565 */
 lv_color_t lv_color_white(void);
 lv_coord_t lv_disp_get_hor_res(lv_disp_t *disp);
 lv_coord_t lv_disp_get_ver_res(lv_disp_t *disp);

@@ -32,7 +32,8 @@ the same dialect ESP-IDF uses).
 | `test_slave`      | `RB/RB09_Slave.c`        | RB-09 remote display: `$RBATT` / `$RBAIR` parser, the loop that feeds the instruments and raises the INOP when the link goes stale, the RB-02 `$RBAIR` sender round-tripped through both, and the master's compass (`$RBATT` fields 13-16, `RB09_Remote_ParseCompass()`) against RB-01's goldens |
 | `test_snapshot`   | `RB/RB02_AttitudeSnapshot.c`, `RB/RB04_NMEA_Parser.c`, `RB/RB09_Slave.c` | the data that passes between tasks: a writer and a reader thread, and no set may mix two writes. See [Sanitizers](#sanitizers) |
 | `test_cmd`        | `RB/RB_Cmd.c`, `RB/RB04_EmsBand.c` | the `$RBCMD` parser of RBP-008: every P1 command at its limits, damaged lines, and the `$RBDIA` that confirms or refuses. Nothing uses it yet |
-| `test_ems_band`   | `RB/RB04_EmsBand.c`      | the limits of the RB-04 engine colours, and the colour of an engine number |
+| `test_ems_band`   | `RB/RB04_EmsBand.c`      | the limits and the colours of the RB-04 engine screen; a bar that was never set has the colours it had when they were fixed |
+| `test_ems_screen` | `RB/RB04_EMS.c`, `RB/RB04_EMS_Setup.c` | the engine bars on the LVGL fake: heights, scale numbers, maximum line, a new scale in one step, °C / °F, a lost probe, and the stored scales |
 | `test_ec11`       | `RB/RB02_NavCore.c`      | EC11 rotary encoder state machine and EC11→touch mapping |
 | `test_traffic`    | `RB/RB05_FlarmParser.c`, `RB/RB05_Traffic.c`, `RB/RB05_Radar.c` | FLARM / ADS-B traffic: sentence → store → traffic list and radar screens |
 | `test_gps`        | `RB/RB02.c` (GPS section only), `RB/RB02_GUIHelpers.c` | `$GPRMC` / `$GPGGA` → `NMEA_DATA`, auto-QNH, attitude compensation, replayed receiver session |

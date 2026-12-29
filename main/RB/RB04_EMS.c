@@ -36,20 +36,11 @@
 #define RB_EMS_VERTICAL_BAR_HEIGHT 260
 #define RB_EMS_VERTICAL_BAR_SPACE 2
 
-/* Scale ranges and thresholds (Fahrenheit) */
-#define RB_EMS_CHT_MIN_F 100
-#define RB_EMS_CHT_MAX_F 400
-#define RB_EMS_CHT_THRESH_GREEN 180
-#define RB_EMS_CHT_THRESH_YELLOW 330
-#define RB_EMS_CHT_THRESH_RED 361
+#define RB_EMS_TICKS RB_EMS_VERTICAL_BARS_NUMBER
 
-#define RB_EMS_EGT_MIN_F 750
-#define RB_EMS_EGT_MAX_F 1450
-#define RB_EMS_EGT_THRESH_GREEN 1200
-#define RB_EMS_EGT_THRESH_YELLOW 1350
-#define RB_EMS_EGT_THRESH_RED 1451
-
-/* Scale tick labels are computed dynamically from min/max values */
+#define RB04_EMS_VALUE_NONE -9999 /* nothing drawn yet */
+/* A gauge whose sensor sent an empty field: shows "---", never 0 or the last value */
+#define RB04_EMS_VALUE_INOP INT16_MIN
 
 typedef struct
 {
@@ -57,12 +48,11 @@ typedef struct
     lv_obj_t *labelContainer;
     lv_obj_t *display;
     lv_obj_t *barFill;
-    int16_t thresholdGreen;
-    int16_t thresholdYellow;
-    int16_t thresholdRed;
     lv_obj_t *triangleDirection;
     lv_obj_t *maxLine;
-    int16_t maxValue;
+    int16_t maxValue;  /* C */
+    int16_t celsius;   /* the last reading of a bar, also when it was not drawn */
+    RB04_EmsBand band; /* the colour drawn */
     int16_t value;
     float valueAverage;
 
@@ -75,8 +65,174 @@ typedef struct
     RB04_EMSSWidget bottomLeft;
     RB04_EMSSWidget bottomRight;
     RB04_EMSSWidget verticalBars[RB_EMS_VERTICAL_BARS_NUMBER * 2];
+    lv_obj_t *unit;
+    lv_obj_t *ticks[2][RB_EMS_TICKS]; /* the scale numbers, per RB04_EmsBarKind, from the top */
+    uint8_t fahrenheit;               /* the unit they are written in */
 
 } RB04_EMSStatus;
+
+/* In use, per RB04_EmsBarKind */
+static RB04_EmsScale emsScale[2];
+
+/* We display pairs: CHT1, EGT1, CHT2, EGT2, ... so even indexes are CHTs. */
+static RB04_EmsBarKind RB04_EMS_KindOfBar(int index)
+{
+    return (index % 2) == 0 ? RB04_EMS_CHT : RB04_EMS_EGT;
+}
+
+static lv_coord_t RB04_EMS_BarX(int index)
+{
+    const int pitch = RB_EMS_VERTICAL_BAR_WIDTH + RB_EMS_VERTICAL_BAR_SPACE;
+    return (lv_coord_t)(index * pitch - RB_EMS_VERTICAL_BARS_NUMBER * pitch + pitch / 2);
+}
+
+static int16_t RB04_EMS_Fahrenheit(int16_t celsius)
+{
+    return (int16_t)(celsius * 9.0f / 5.0f + 32.0f + 0.5f);
+}
+
+/* Pixels above the bottom of the bars. The fill, the maximum and the scale numbers all use it */
+static lv_coord_t RB04_EMS_Height(const RB04_EmsScale *scale, float celsius)
+{
+    float normalized = (celsius - scale->bottom) / (float)(scale->top - scale->bottom);
+    if (normalized < 0)
+        normalized = 0;
+    if (normalized > 1)
+        normalized = 1;
+    return (lv_coord_t)(normalized * (float)RB_EMS_VERTICAL_BAR_HEIGHT);
+}
+
+static lv_color_t RB04_EMS_BandColor(RB04_EmsBand band)
+{
+    switch (band)
+    {
+    case RB04_BAND_GREEN:
+        return lv_color_make(0, 255, 0);
+    case RB04_BAND_YELLOW:
+        return lv_color_make(255, 255, 0);
+    case RB04_BAND_RED:
+        return lv_color_make(255, 0, 0);
+    case RB04_BAND_WHITE:
+        break;
+    }
+    return lv_color_make(255, 255, 255);
+}
+
+/* The numbers beside the bars of one kind, in the unit shown */
+static void RB04_EMS_DrawTicks(RB04_EMSStatus *emsStatus, RB04_EmsBarKind kind)
+{
+    /* The default scale keeps the numbers it always had: round in Fahrenheit, down to tens in Celsius */
+    static const int16_t DEFAULT_TICKS_F[2][RB_EMS_TICKS] = {
+        [RB04_EMS_CHT] = {400, 300, 200, 100}, [RB04_EMS_EGT] = {1450, 1220, 990, 760}};
+    const RB04_EmsScale *scale = &emsScale[kind];
+    RB04_EmsScale def;
+    RB04_EmsScale_Default(kind, &def);
+    int isDefault = memcmp(scale, &def, sizeof(def)) == 0;
+
+    /* Any other: from the top down, in steps rounded to tens */
+    int step = ((scale->top - scale->bottom) / (float)(RB_EMS_TICKS - 1) / 10.0f + 0.5f);
+    step *= 10; /* 10 or more: a valid scale spans at least 40 */
+
+    for (int i = 0; i < RB_EMS_TICKS; i++)
+    {
+        lv_obj_t *l = emsStatus->ticks[kind][i];
+        if (l == NULL)
+            continue;
+        float celsius;
+        int shown;
+        if (isDefault)
+        {
+            int tickF = DEFAULT_TICKS_F[kind][i];
+            celsius = (tickF - 32) * 5.0f / 9.0f;
+            shown = emsStatus->fahrenheit ? tickF : ((int)((tickF - 32.5) * 5.0f / 9.0f)) / 10 * 10;
+        }
+        else
+        {
+            int tick = scale->top - i * step;
+            if (tick < scale->bottom)
+                tick = scale->bottom;
+            celsius = tick;
+            shown = emsStatus->fahrenheit ? RB04_EMS_Fahrenheit(tick) : tick;
+        }
+        char buf[20];
+        snprintf(buf, sizeof(buf), "%d°", shown);
+        lv_label_set_text(l, buf);
+        lv_obj_align(l, LV_ALIGN_CENTER, kind == RB04_EMS_CHT ? -180 : 180,
+                     RB_EMS_VERTICAL_BAR_HEIGHT / 2 - RB04_EMS_Height(scale, celsius));
+    }
+}
+
+/* The line at the highest temperature of a bar */
+static void RB04_EMS_DrawMaximum(RB04_EMSStatus *emsStatus, int index)
+{
+    RB04_EMSSWidget *w = &emsStatus->verticalBars[index];
+    if (w->maxLine == NULL || w->maxValue == RB04_EMS_VALUE_NONE)
+        return;
+    lv_coord_t height = RB04_EMS_Height(&emsScale[RB04_EMS_KindOfBar(index)], w->maxValue);
+    lv_obj_clear_flag(w->maxLine, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_align(w->maxLine, LV_ALIGN_CENTER, RB04_EMS_BarX(index), RB_EMS_VERTICAL_BAR_HEIGHT / 2 - height);
+}
+
+/* The last reading of a bar: fill, colour, number, and the places of the trend and of the maximum */
+static void RB04_EMS_DrawBar(RB04_EMSStatus *emsStatus, int index)
+{
+    RB04_EMSSWidget *w = &emsStatus->verticalBars[index];
+    const RB04_EmsScale *scale = &emsScale[RB04_EMS_KindOfBar(index)];
+    const lv_coord_t bar_h = RB_EMS_VERTICAL_BAR_HEIGHT;
+    int16_t tempF = RB04_EMS_Fahrenheit(w->celsius);
+
+    lv_coord_t fillH = RB04_EMS_Height(scale, w->celsius);
+    lv_obj_set_size(w->barFill, RB_EMS_VERTICAL_BAR_WIDTH, fillH);
+    lv_obj_align(w->barFill, LV_ALIGN_CENTER, 0, bar_h / 2 - fillH / 2);
+
+    w->band = RB04_EmsScale_Band(scale, w->celsius);
+    lv_obj_set_style_bg_color(w->barFill, RB04_EMS_BandColor(w->band), 0);
+
+    if (w->label)
+    {
+        char buf[24];
+        snprintf(buf, sizeof(buf), "%d°", emsStatus->fahrenheit ? tempF : w->celsius);
+        lv_label_set_text(w->label, buf);
+    }
+    if (w->triangleDirection)
+        lv_obj_align(w->triangleDirection, LV_ALIGN_CENTER, RB04_EMS_BarX(index), (bar_h / 2) - fillH + 12);
+
+    if (w->celsius > w->maxValue)
+        w->maxValue = w->celsius;
+    RB04_EMS_DrawMaximum(emsStatus, index);
+    w->value = tempF;
+}
+
+/* Everything that depends on the scale of one kind, at once: old numbers beside new bars are a wrong reading */
+static void RB04_EMS_DrawKind(RB04_EMSStatus *emsStatus, RB04_EmsBarKind kind)
+{
+    RB04_EMS_DrawTicks(emsStatus, kind);
+    for (int i = 0; i < RB_EMS_VERTICAL_BARS_NUMBER * 2; i++)
+    {
+        RB04_EMSSWidget *w = &emsStatus->verticalBars[i];
+        if (RB04_EMS_KindOfBar(i) != kind || w->barFill == NULL)
+            continue;
+        if (w->value == RB04_EMS_VALUE_INOP || w->value == RB04_EMS_VALUE_NONE)
+            RB04_EMS_DrawMaximum(emsStatus, i); /* a lost probe keeps its "---" */
+        else
+            RB04_EMS_DrawBar(emsStatus, i);
+    }
+}
+
+bool RB04_EMS_SetScale(RB04_EmsBarKind kind, const RB04_EmsScale *scale)
+{
+    if (!RB04_EmsScale_Valid(kind, scale))
+        return false;
+    if (memcmp(&emsScale[kind], scale, sizeof(*scale)) == 0)
+        return true;
+    if (!nvsStoreEmsScale(kind, scale))
+        return false;
+    emsScale[kind] = *scale;
+    RB04_EMSStatus *emsStatus = (RB04_EMSStatus *)singletonConfig()->ui.ems;
+    if (emsStatus != NULL)
+        RB04_EMS_DrawKind(emsStatus, kind);
+    return true;
+}
 
 lv_obj_t *RB04_EMS_DrawLine(lv_obj_t *parent, lv_coord_t width, lv_coord_t height, lv_coord_t x, lv_coord_t y)
 {
@@ -137,33 +293,25 @@ lv_obj_t *RB04_EMS_CreateVerticalBar(lv_obj_t *parent, RB04_EMSSWidget *widget, 
         lv_obj_set_style_text_color(widget->label, lv_color_make(255, 255, 255), 0);
         lv_obj_align(widget->label, LV_ALIGN_CENTER, xpos, -y - h / 2 - 14);
 
-        /* Determine logical sensor for this position and label appropriately.
-         * We display pairs: CHT1, EGT1, CHT2, EGT2, ... so even indexes are CHTs.
-         */
+        /* Determine logical sensor for this position and label appropriately. */
         int sensorIndex = index / 2; /* 0-based */
-        int isCHT = (index % 2) == 0;
+        int isCHT = RB04_EMS_KindOfBar(index) == RB04_EMS_CHT;
 
         lv_obj_t *title = lv_label_create(parent);
         char titleString[10];
         if (isCHT)
         {
             snprintf(titleString, sizeof(titleString), "CHT%d", sensorIndex + 1);
-            widget->thresholdGreen = RB_EMS_CHT_THRESH_GREEN;
-            widget->thresholdYellow = RB_EMS_CHT_THRESH_YELLOW;
-            widget->thresholdRed = RB_EMS_CHT_THRESH_RED;
         }
         else
         {
             snprintf(titleString, sizeof(titleString), "EGT%d", sensorIndex + 1);
-            widget->thresholdGreen = RB_EMS_EGT_THRESH_GREEN;
-            widget->thresholdYellow = RB_EMS_EGT_THRESH_YELLOW;
-            widget->thresholdRed = RB_EMS_EGT_THRESH_RED;
         }
         lv_label_set_text(title, titleString);
         lv_obj_set_style_text_color(title, lv_color_make(255, 255, 255), 0);
         lv_obj_align(title, LV_ALIGN_CENTER, xpos, y + h / 2 + 14);
 
-        widget->value = -9999; /* sentinel: force first update */
+        widget->value = RB04_EMS_VALUE_NONE; /* sentinel: force first update */
 
         /* triangle indicator above current value */
         widget->triangleDirection = lv_label_create(parent);
@@ -182,7 +330,7 @@ lv_obj_t *RB04_EMS_CreateVerticalBar(lv_obj_t *parent, RB04_EMSSWidget *widget, 
         lv_obj_clear_flag(widget->maxLine, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(widget->maxLine, LV_OBJ_FLAG_HIDDEN);
         lv_obj_align(widget->maxLine, LV_ALIGN_CENTER, xpos, -(h / 2));
-        widget->maxValue = -9999;
+        widget->maxValue = RB04_EMS_VALUE_NONE;
     }
 
     return widget->display;
@@ -204,6 +352,10 @@ lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status)
 
     RB04_EMSStatus *emsStatus = (RB04_EMSStatus *)status->ui.ems;
 
+    nvsRestoreEmsScale(RB04_EMS_CHT, &emsScale[RB04_EMS_CHT]);
+    nvsRestoreEmsScale(RB04_EMS_EGT, &emsScale[RB04_EMS_EGT]);
+    emsStatus->fahrenheit = status->ui.displayFarenheit;
+
     /* Use the embedded EMS background image as the base to be pixel-perfect */
 
     /* Header text on top of background */
@@ -213,14 +365,8 @@ lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status)
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, -6);
 
     lv_obj_t *unit = lv_label_create(parent);
-    if (status->ui.displayFarenheit)
-    {
-        lv_label_set_text(unit, "FAHRENHEIT");
-    }
-    else
-    {
-        lv_label_set_text(unit, "CELSIUS");
-    }
+    emsStatus->unit = unit;
+    lv_label_set_text(unit, emsStatus->fahrenheit ? "FAHRENHEIT" : "CELSIUS");
     lv_obj_set_style_text_color(unit, lv_color_make(255, 255, 255), 0);
     lv_obj_align(unit, LV_ALIGN_TOP_MID, 0, 6);
 
@@ -275,85 +421,20 @@ lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status)
         RB04_EMS_CreateVerticalBar(parent, &(emsStatus->verticalBars[x]), x);
     }
 
-    /* Create left (CHT) and right (EGT) scale labels using dynamic steps.
-     * Step is calculated from MAX-MIN and rounded to nearest 10.
-     */
-    const lv_coord_t bar_h = RB_EMS_VERTICAL_BAR_HEIGHT;
-    const int numTicks = RB_EMS_VERTICAL_BARS_NUMBER;
-
-    int leftRange = RB_EMS_CHT_MAX_F - RB_EMS_CHT_MIN_F;
-    int rightRange = RB_EMS_EGT_MAX_F - RB_EMS_EGT_MIN_F;
-
-    /* raw step (may be fractional) across (numTicks-1) intervals */
-    float rawStepLeft = (numTicks > 1) ? (leftRange / (float)(numTicks - 1)) : (float)leftRange;
-    float rawStepRight = (numTicks > 1) ? (rightRange / (float)(numTicks - 1)) : (float)rightRange;
-
-    /* round to nearest 10 (avoid math.h): */
-    int stepLeft = (int)((rawStepLeft / 10.0f) + 0.5f) * 10;
-    int stepRight = (int)((rawStepRight / 10.0f) + 0.5f) * 10;
-    if (stepLeft <= 0)
-        stepLeft = 10;
-    if (stepRight <= 0)
-        stepRight = 10;
-
-    for (int i = 0; i < numTicks; i++)
+    /* The scale labels: CHT on the left, EGT on the right */
+    for (int kind = RB04_EMS_CHT; kind <= RB04_EMS_EGT; kind++)
     {
-        /* left tick value from MAX downward */
-        int tickLeft = RB_EMS_CHT_MAX_F - i * stepLeft;
-        if (tickLeft < RB_EMS_CHT_MIN_F)
-            tickLeft = RB_EMS_CHT_MIN_F;
-        float n = (leftRange > 0) ? (tickLeft - RB_EMS_CHT_MIN_F) / (float)leftRange : 0.0f;
-        if (n < 0)
-            n = 0;
-        if (n > 1)
-            n = 1;
-        lv_coord_t heightFromBottom = (lv_coord_t)(n * (float)bar_h);
-        lv_coord_t y = (bar_h / 2) - heightFromBottom;
-        char buf[20];
-        if (!status->ui.displayFarenheit)
+        for (int i = 0; i < RB_EMS_TICKS; i++)
         {
-            snprintf(buf, sizeof(buf), "%d°", ((int)((tickLeft - 32.5) * 5.0f / 9.0f)) / 10 * 10);
+            lv_obj_t *l = lv_label_create(parent);
+            lv_obj_set_style_text_color(l, lv_color_make(255, 255, 255), 0);
+            emsStatus->ticks[kind][i] = l;
         }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%d°", tickLeft);
-        }
-        lv_obj_t *l = lv_label_create(parent);
-        lv_label_set_text(l, buf);
-        lv_obj_set_style_text_color(l, lv_color_make(255, 255, 255), 0);
-        lv_obj_align(l, LV_ALIGN_CENTER, -180, y);
-
-        /* right tick value from MAX downward */
-        int tickRight = RB_EMS_EGT_MAX_F - i * stepRight;
-        if (tickRight < RB_EMS_EGT_MIN_F)
-            tickRight = RB_EMS_EGT_MIN_F;
-        float nr = (rightRange > 0) ? (tickRight - RB_EMS_EGT_MIN_F) / (float)rightRange : 0.0f;
-        if (nr < 0)
-            nr = 0;
-        if (nr > 1)
-            nr = 1;
-        lv_coord_t heightFromBottomR = (lv_coord_t)(nr * (float)bar_h);
-        lv_coord_t yr = (bar_h / 2) - heightFromBottomR;
-
-        if (!status->ui.displayFarenheit)
-        {
-            snprintf(buf, sizeof(buf), "%d°", ((int)((tickRight - 32.5) * 5.0f / 9.0f)) / 10 * 10);
-        }
-        else
-        {
-            snprintf(buf, sizeof(buf), "%d°", tickRight);
-        }
-        lv_obj_t *r = lv_label_create(parent);
-        lv_label_set_text(r, buf);
-        lv_obj_set_style_text_color(r, lv_color_make(255, 255, 255), 0);
-        lv_obj_align(r, LV_ALIGN_CENTER, 180, yr);
+        RB04_EMS_DrawTicks(emsStatus, (RB04_EmsBarKind)kind);
     }
 
     return parent;
 }
-
-/* A gauge whose sensor sent an empty field: shows "---", never 0 or the last value */
-#define RB04_EMS_VALUE_INOP INT16_MIN
 
 /* One of the four numbers, redrawn only when it changes */
 static void RB04_EMS_SetNumber(RB04_EMSSWidget *w, uint8_t available, int32_t value, uint8_t isTemperature, uint8_t fahrenheit)
@@ -390,15 +471,23 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
     RB04_EMSStatus *emsStatus = (RB04_EMSStatus *)status->ui.ems;
     if (emsStatus == NULL)
         return;
-    char buf[24];
     uint8_t fahrenheit = status->ui.displayFarenheit;
+    if (fahrenheit != emsStatus->fahrenheit)
+    {
+        /* Changed in the settings: no number may stay in the other unit */
+        emsStatus->fahrenheit = fahrenheit;
+        if (emsStatus->unit)
+            lv_label_set_text(emsStatus->unit, fahrenheit ? "FAHRENHEIT" : "CELSIUS");
+        emsStatus->topLeft.value = RB04_EMS_VALUE_NONE;
+        emsStatus->bottomLeft.value = RB04_EMS_VALUE_NONE;
+        RB04_EMS_DrawKind(emsStatus, RB04_EMS_CHT);
+        RB04_EMS_DrawKind(emsStatus, RB04_EMS_EGT);
+    }
     uint16_t available = newEmsData->emsAvailable;
     RB04_EMS_SetNumber(&emsStatus->topLeft, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_OIL_T), newEmsData->oilTemperature, 1, fahrenheit);
     RB04_EMS_SetNumber(&emsStatus->topRight, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_MAP), newEmsData->manifoldPressure, 0, fahrenheit);
     RB04_EMS_SetNumber(&emsStatus->bottomLeft, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_OUT_T), newEmsData->outTemperature, 1, fahrenheit);
     RB04_EMS_SetNumber(&emsStatus->bottomRight, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_RPM), newEmsData->rpm, 0, fahrenheit);
-    const lv_coord_t bar_w = RB_EMS_VERTICAL_BAR_WIDTH;
-    const lv_coord_t bar_h = RB_EMS_VERTICAL_BAR_HEIGHT;
 
     for (int i = 0; i < RB_EMS_VERTICAL_BARS_NUMBER * 2; i++)
     {
@@ -406,8 +495,9 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
         if (w == NULL || w->barFill == NULL)
             continue;
 
-        int sensor = i / 2;       /* logical sensor index 0..(N-1) */
-        int isCHT = (i % 2) == 0; /* even positions = CHT, odd = EGT */
+        int sensor = i / 2; /* logical sensor index 0..(N-1) */
+        RB04_EmsBarKind kind = RB04_EMS_KindOfBar(i);
+        int isCHT = kind == RB04_EMS_CHT;
         int16_t tempC;
         if (isCHT)
             tempC = newEmsData->chtCelsius[sensor];
@@ -421,7 +511,7 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
         {
             if (w->value != RB04_EMS_VALUE_INOP)
             {
-                lv_obj_set_size(w->barFill, bar_w, 0);
+                lv_obj_set_size(w->barFill, RB_EMS_VERTICAL_BAR_WIDTH, 0);
                 if (w->label)
                     lv_label_set_text(w->label, "---");
                 if (w->triangleDirection)
@@ -431,11 +521,11 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
             continue;
         }
 
-        /* convert to Fahrenheit for scale mapping */
-        int16_t tempF = (int16_t)(tempC * 9.0f / 5.0f + 32.0f + 0.5f);
+        int16_t tempF = RB04_EMS_Fahrenheit(tempC);
+        w->celsius = tempC;
 
-        /* Optimization: skip redraw for small fluctuations (<5°) */
-        if (w->value != 0 && w->value != RB04_EMS_VALUE_INOP)
+        /* Optimization: skip redraw for small fluctuations (<4°F), never for another colour */
+        if (w->value != 0 && w->value != RB04_EMS_VALUE_INOP && w->band == RB04_EmsScale_Band(&emsScale[kind], tempC))
         {
             int16_t d = tempF - w->value;
             if (d < 0)
@@ -447,46 +537,9 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
             }
         }
 
-        /* pick scale per-group using defines */
-        int16_t minF = isCHT ? RB_EMS_CHT_MIN_F : RB_EMS_EGT_MIN_F;
-        int16_t maxF = isCHT ? RB_EMS_CHT_MAX_F : RB_EMS_EGT_MAX_F;
-        float normalized = (tempF - (float)minF) / (float)(maxF - minF);
-        if (normalized < 0)
-            normalized = 0;
-        if (normalized > 1)
-            normalized = 1;
-
-        lv_coord_t fillH = (lv_coord_t)(normalized * (float)bar_h);
-        lv_obj_set_size(w->barFill, bar_w, fillH);
-        lv_obj_align(w->barFill, LV_ALIGN_CENTER, 0, bar_h / 2 - fillH / 2);
-
-        /* color thresholds */
-        lv_color_t color;
-        if (tempF <= w->thresholdGreen)
-            color = lv_color_make(0, 0, 0);
-        if (tempF <= w->thresholdYellow)
-            color = lv_color_make(0, 255, 0);
-        else if (tempF <= w->thresholdRed)
-            color = lv_color_make(255, 255, 0);
-        else
-            color = lv_color_make(255, 0, 0);
-        lv_obj_set_style_bg_color(w->barFill, color, 0);
-
-        /* update per-bar numeric label */
-
-        if (status->ui.displayFarenheit)
-            snprintf(buf, sizeof(buf), "%d°", tempF);
-        else
-            snprintf(buf, sizeof(buf), "%d°", tempC);
-        if (w->label)
-            lv_label_set_text(w->label, buf);
-
-        /* triangle indicator: align above the filled portion */
-        int xpos = (int)((i * (bar_w + RB_EMS_VERTICAL_BAR_SPACE)) - (RB_EMS_VERTICAL_BARS_NUMBER * 2 / 2.0 * (bar_w + RB_EMS_VERTICAL_BAR_SPACE)) + (bar_w + RB_EMS_VERTICAL_BAR_SPACE) / 2.0);
-        int triY = (int)((bar_h / 2) - fillH + 12);
+        RB04_EMS_DrawBar(emsStatus, i);
         if (w->triangleDirection)
         {
-            lv_obj_align(w->triangleDirection, LV_ALIGN_CENTER, xpos, triY);
             if (w->valueAverage > tempF + 10)
                 lv_label_set_text(w->triangleDirection, LV_SYMBOL_DOWN);
             else if (w->valueAverage < tempF - 10)
@@ -495,30 +548,6 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
                 lv_label_set_text(w->triangleDirection, "="); /* hide if no change */
         }
 
-        /* per-bar maximum indicator: update max and position the line */
-        if (w->maxLine)
-        {
-            if (tempF > w->maxValue)
-                w->maxValue = tempF;
-            if (w->maxValue > -9999)
-            {
-                float normalizedMax = (w->maxValue - (float)minF) / (float)(maxF - minF);
-                if (normalizedMax < 0)
-                    normalizedMax = 0;
-                if (normalizedMax > 1)
-                    normalizedMax = 1;
-                lv_coord_t maxFillH = (lv_coord_t)(normalizedMax * (float)bar_h);
-                lv_coord_t maxY = (bar_h / 2) - maxFillH;
-                lv_obj_clear_flag(w->maxLine, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_align(w->maxLine, LV_ALIGN_CENTER, xpos, maxY);
-            }
-            else
-            {
-                lv_obj_add_flag(w->maxLine, LV_OBJ_FLAG_HIDDEN);
-            }
-        }
-
-        w->value = tempF;
         w->valueAverage = (w->valueAverage * 10 + tempF) / 11.0f;
     }
 }

@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  * RB04_EmsBand.h
- * RBP-008: the limits of the RB-04 engine colours, set with $RBCMD,EMSBAR and EMSNUM.
+ * RBP-008: the limits and the colours of the RB-04 engine screen, set with $RBCMD,EMSBAR and EMSNUM.
  * Specified in rb-platform docs/remote-commands.md, frozen in docs/rbp-008/interfaces.md.
  * Pure: no LVGL, no NVS. In every build, as the command parser (RB_Cmd.c) needs it.
  */
@@ -31,6 +31,13 @@ typedef enum { RB04_BAND_WHITE = 0, RB04_BAND_GREEN, RB04_BAND_YELLOW, RB04_BAND
 
 /* The one place with the limits of EMSBAR: for a received line and for a stored scale */
 bool RB04_EmsScale_Valid(RB04_EmsBarKind kind, const RB04_EmsScale *scale);
+/* A value at a limit is still inside it. WHITE: not warm yet, only when green is above the bottom */
+RB04_EmsBand RB04_EmsScale_Band(const RB04_EmsScale *scale, int16_t celsius);
+/* Of no engine: gives every whole degree the colour it had when the limits were fixed, in Fahrenheit */
+void RB04_EmsScale_Default(RB04_EmsBarKind kind, RB04_EmsScale *scale);
+
+/* RB04_EMS.c, LVGL task only. Uses and stores the scale. false: not valid, or not stored (then the old one stays in use). */
+bool RB04_EMS_SetScale(RB04_EmsBarKind kind, const RB04_EmsScale *scale);
 
 /* The numbers, EMSNUM */
 typedef enum { RB04_OILT = 0, RB04_OILP, RB04_RPM, RB04_MAP, RB04_VOLT, RB04_GAUGES } RB04_EmsGauge;
