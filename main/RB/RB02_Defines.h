@@ -242,6 +242,11 @@
 // 1.7.5 RBP-008: every build reads USB and obeys the $RBCMD of its groups, also without touch: RB_CmdApply.c.
 // It does not change where the GPS or the traffic comes from
 #define RB_ENABLE_CMD 1
+// 1.7.5 RBP-015: a remote knob, $RBCMD,NAV on USB and on the GPS port: RB_Nav.c, RB02_Knob.c.
+// Not an RB-09: it prints back each line it receives
+#if !defined(RB_ENABLE_SLAVE_DEVICE) && !defined(RB_ENABLE_NAV)
+#define RB_ENABLE_NAV 1
+#endif
 
 //#define RB_ENABLE_REMOTE_BUTTONS 1
 #ifdef RB_ENABLE_REMOTE_BUTTONS

@@ -25,6 +25,7 @@
 #include "RB02_Config.h"
 #include "RB02_GUIHelpers.h"
 #include "RB02_RBDia.h"
+#include "RB_Nav.h"
 
 /* ---- What the rest of RB02.c would define ----------------------------------- */
 uint8_t Operative_GPS;
@@ -139,6 +140,7 @@ void setUp(void)
     QNH = 1013.0f;
     GPSDT = 0;
     GPSLastSpeedKmhReceivedTick = -20000000; /* RB02.c's initial value */
+    nmeaHeldLen = 0;
     nmeaCarryLen = 0; /* the partial sentence NMEA_ParseBuffer() keeps between reads */
     GPSLastFixMsOfDay = -1; /* UTC of the last fix the compensation used */
     FusionAHRSDeltaTrackFromGPS = 0;
@@ -800,6 +802,143 @@ void test_uart_reads_split_across_sentences_deliver_every_fix(void)
     }
 }
 
+/* A knob on the GPS port: a key after each sentence of the receiver, reads cut anywhere.
+ * Covers: RBP-015-30, RBP-015-34 */
+void test_keys_between_the_sentences_lose_no_fix(void)
+{
+    static const char *const lines[] = {"$RBCMD,NAV,,UP*2A\r\n", "$RBCMD,NAV,,DOWN*3D\r\n", "$RBCMD,NAV,,A*6E\r\n"};
+    static const RB_NavKey keys[] = {RB_NAV_UP, RB_NAV_DOWN, RB_NAV_A};
+    char *plain = session;
+    size_t plain_len = session_len;
+    session = malloc(plain_len * 2 + 1);
+    session_len = 0;
+    int sent = 0;
+    for (size_t at = 0; at < plain_len; sent++) {
+        size_t n = strcspn(plain + at, "\n") + 1;
+        memcpy(session + session_len, plain + at, n);
+        session_len += n;
+        at += n;
+        memcpy(session + session_len, lines[sent % 3], strlen(lines[sent % 3]));
+        session_len += strlen(lines[sent % 3]);
+    }
+    session[session_len] = '\0';
+    TEST_ASSERT_GREATER_THAN(80, sent);
+    for (size_t size = 80; size <= 256; size++) {
+        setUp();
+        host_stub_advance_ms(1000);
+        replay_result_t r = {0, 0};
+        bool seen[64] = {false};
+        int taken = 0;
+        for (size_t at = 0; at < session_len; at += size) {
+            read_bytes(session + at, session_len - at < size ? session_len - at : size);
+            observe(seen, &r);
+            for (RB_NavKey k; (k = RB_Nav_Take()) != RB_NAV_NONE; taken++)
+                TEST_ASSERT_EQUAL_INT(keys[taken % 3], k);
+        }
+        TEST_ASSERT_EQUAL_INT_MESSAGE(n_truth, r.delivered, "fixes lost");
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, r.flips, "hemisphere flipped");
+        TEST_ASSERT_EQUAL_INT_MESSAGE(sent, taken, "keys lost");
+        assert_final_state();
+    }
+    free(session);
+    session = plain;
+    session_len = plain_len;
+}
+
+/* The altimeter is shown for a while: uart_fetch_nav() holds what comes, and the next screen that uses
+ * the GPS has the newest fix at once. Whatever size the reads have and wherever the visit ends. */
+void test_the_newest_fix_after_a_screen_without_gps(void)
+{
+    for (size_t size = 20; size <= 300; size += 7) {
+        setUp();
+        size_t at = 0;
+        for (; at < session_len / 2; at += size) {
+            host_stub_advance_ms(100);
+            NMEA_Hold((const uint8_t *)session + at, (int)size);
+        }
+        TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed); /* nothing is parsed there */
+        /* the last fix whole within the bytes held */
+        int newest = -1, k = 0;
+        for (const char *p = session; (p = strstr(p, "$GNRMC")) != NULL && k < n_truth; p++, k++) {
+            size_t end = (size_t)(p - session) + strcspn(p, "\n") + 1;
+            if (end <= at && (size_t)(p - session) + NMEA_HELD_MAX >= at)
+                newest = k;
+        }
+        NMEA_ParseHeld();
+        TEST_ASSERT_TRUE(newest >= 0);
+        TEST_ASSERT_FLOAT_WITHIN(1e-3f, truth[newest].kmh, gps()->speed);
+        /* the sentence cut at the end of the visit is completed, and every later fix arrives */
+        replay_result_t r = {0, 0};
+        bool seen[64] = {false};
+        for (int f = 0; f <= newest; f++)
+            seen[f] = true;
+        for (; at < session_len; at += size) {
+            read_bytes(session + at, session_len - at < size ? session_len - at : size);
+            observe(seen, &r);
+        }
+        char where[80];
+        snprintf(where, sizeof(where), "reads of %u bytes, newest %d, then %d of %d", (unsigned)size, newest, r.delivered, n_truth);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(n_truth - newest - 1, r.delivered, where);
+        TEST_ASSERT_EQUAL_INT(0, r.flips);
+        TEST_ASSERT_EQUAL_UINT8(truth[n_truth - 1].ss, gps()->tim.second);
+    }
+}
+
+/* The visit begins and ends in the middle of a sentence, and one read is longer than what is kept */
+void test_a_visit_that_cuts_a_sentence(void)
+{
+    static const char before[] = "$GPRMC,120000.00,A,3000.0000,S,03";
+    static const char after[] = "000.0000,W,50.0,90.0,010126,,,A*00\r\n";
+    static const char next[] = "$GPRMC,120005.00,A,3000.0000,S,03000.0000,W,100.0,90.0,010126,,,A*00\r\n";
+    read_bytes(before, strlen(before));
+    char *big = malloc(3000);
+    memset(big, 'x', 3000);
+    memcpy(big + 3000 - strlen(after), after, strlen(after));
+    NMEA_Hold((const uint8_t *)big, 3000);
+    free(big);
+    TEST_ASSERT_EQUAL_INT(NMEA_HELD_MAX, nmeaHeldLen);
+    TEST_ASSERT_EQUAL_MEMORY(after, nmeaHeld + NMEA_HELD_MAX - strlen(after), strlen(after)); /* the newest */
+    NMEA_ParseHeld();
+    TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed);
+    read_bytes(next, strlen(next));
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 185.2f, gps()->speed);
+    TEST_ASSERT_EQUAL_UINT8(5, gps()->tim.second);
+    TEST_ASSERT_TRUE(gps()->longitude < 0);
+}
+
+void test_a_receiver_that_stopped_is_not_made_alive(void)
+{
+    static const char fix[] = "$GPRMC,120000.00,A,3000.0000,S,03000.0000,W,100.0,90.0,010126,,,A*00\r\n";
+    NMEA_Hold((const uint8_t *)fix, (int)strlen(fix));
+    host_stub_advance_ms(2100);
+    NMEA_ParseHeld();
+    TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed);
+    host_stub_advance_ms(100);
+    NMEA_ParseHeld(); /* and it is gone */
+    TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed);
+    NMEA_Hold((const uint8_t *)fix, (int)strlen(fix));
+    host_stub_advance_ms(1900);
+    NMEA_ParseHeld();
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 185.2f, gps()->speed);
+    gps()->speed = 1;
+    NMEA_ParseHeld(); /* once */
+    TEST_ASSERT_EQUAL_FLOAT(1, gps()->speed);
+}
+
+/* RB_Usb.c reads the USB line itself, and no radio may change a screen. Covers: RBP-015-30 */
+void test_keys_only_from_the_gps_port(void)
+{
+    static const char line[] = "$RBCMD,NAV,,UP*2A\r\n";
+    parse_read(line, strlen(line), RB01_GPS_PROTOCOL_USB);
+#ifdef RB01_GPS_PROTOCOL_BLE
+    status.settingsBluetoothGPS = 1;
+    parse_read(line, strlen(line), RB01_GPS_PROTOCOL_BLE);
+#endif
+    TEST_ASSERT_EQUAL_INT(RB_NAV_NONE, RB_Nav_Take());
+    parse_read(line, strlen(line), RB01_GPS_PROTOCOL_UART);
+    TEST_ASSERT_EQUAL_INT(RB_NAV_UP, RB_Nav_Take());
+}
+
 /* ---- RB Simulator, profile rb09 -------------------------------------------- */
 
 /* fixtures/rbsim/rb09.nmea is the RB Simulator feeding an RB-09 (its rb09
@@ -997,6 +1136,11 @@ int main(void)
     RUN_TEST(test_usb_line_replay_delivers_every_fix);
     RUN_TEST(test_uart_replay_of_whole_bursts_delivers_every_fix);
     RUN_TEST(test_uart_reads_split_across_sentences_deliver_every_fix);
+    RUN_TEST(test_keys_between_the_sentences_lose_no_fix);
+    RUN_TEST(test_the_newest_fix_after_a_screen_without_gps);
+    RUN_TEST(test_a_visit_that_cuts_a_sentence);
+    RUN_TEST(test_a_receiver_that_stopped_is_not_made_alive);
+    RUN_TEST(test_keys_only_from_the_gps_port);
 
     rbsim = fixture_lines_load(RB_TEST_DIR "/fixtures/rbsim/rb09.nmea");
     RUN_TEST(test_rbsim_rb09_gps_every_fix_is_delivered);
