@@ -41,6 +41,8 @@ idf_component_register(
                               "RB/RB02_Navigator.c"
                               "RB/RB02_Workflow.c"
                               "RB/RB04_EMS.c"
+                              "RB/RB04_EmsBand.c"
+                              "RB/RB_Cmd.c"
                               "RB/Vendor.c"
                               "RB/madgwick.c"
                               "RB/RB02_AttitudeMath.c"
