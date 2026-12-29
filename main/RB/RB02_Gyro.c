@@ -237,6 +237,22 @@ void RB02_Gyro_Touch_Center(RB02_Gyro *gyroStatus)
     RB02_CompassStore_SaveHeadingSource((uint8_t)mode);
 }
 
+bool RB02_Gyro_SetSource(RB02_Gyro *gyroStatus, RB02_HeadingSourceMode mode)
+{
+    RB02_HeadingSource *source = &gyroStatus->headingSource;
+    RB02_HeadingInputs in;
+    RB02_Gyro_Inputs(&in);
+    // As the tap: records what is on the card now, so GYRO continues from it
+    RB02_HeadingSource_Update(source, &in);
+    if (!RB02_HeadingSource_Set(source, &in, mode))
+        return false;
+    gyroStatus->AttitudeYawCorrection = source->gyroCorrection;
+    // Not the mode in use: the move to MAG by itself is not stored
+    if (RB02_CompassStore_LoadHeadingSource() != (uint8_t)mode)
+        RB02_CompassStore_SaveHeadingSource((uint8_t)mode);
+    return true;
+}
+
 void RB02_Gyro_Touch_N(RB02_Gyro *gyroStatus)
 {
     if (RB02_HeadingSource_Nudge(&gyroStatus->headingSource, RB02_HDG_GYR_STEP))

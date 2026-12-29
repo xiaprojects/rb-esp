@@ -85,6 +85,7 @@ lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b)
     return c;
 }
 lv_color_t lv_color_white(void) { lv_color_t c = { 0xFFFF }; return c; }
+lv_color_t lv_color_black(void) { return lv_color_make(0, 0, 0); }
 lv_coord_t lv_disp_get_hor_res(lv_disp_t *d) { (void)d; return s_hor_res; }
 lv_coord_t lv_disp_get_ver_res(lv_disp_t *d) { (void)d; return s_ver_res; }
 

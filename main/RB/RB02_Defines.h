@@ -239,6 +239,10 @@
 #endif
 
 
+// 1.7.5 RBP-008: every build reads USB and obeys the $RBCMD of its groups, also without touch: RB_CmdApply.c.
+// It does not change where the GPS or the traffic comes from
+#define RB_ENABLE_CMD 1
+
 //#define RB_ENABLE_REMOTE_BUTTONS 1
 #ifdef RB_ENABLE_REMOTE_BUTTONS
 #define RB02_BUTTON_BUTTON      1

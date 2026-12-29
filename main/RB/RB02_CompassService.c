@@ -66,6 +66,7 @@ static RB02_CompassSnapshot snapshot;
 static portMUX_TYPE snapshotMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t pendingCommands = 0;
 static volatile uint32_t pendingFilter = 0; /* level + 1; 0: none pending */
+static volatile uint32_t pendingMounting = 0; /* mounting + 1; 0: none pending */
 
 static RB02_CompassCalState calState = RB02_COMPASS_CAL_IDLE;
 static bool calGround = false; /* no GPS speed check for this calibration */
@@ -286,8 +287,22 @@ void RB02_CompassService_Init(void)
     publish(NULL, false);
 }
 
+static void set_mounting(uint8_t mounting)
+{
+    settings.mounting = mounting;
+    settings.mountSkewDeg = 0.0f; /* the skew belonged to the other */
+    RB02_Compass_SetMountingSkew(&compass, settings.mounting, settings.mountSkewDeg);
+}
+
 static void execute_commands(void)
 {
+    uint32_t mounting = __atomic_exchange_n(&pendingMounting, 0, __ATOMIC_ACQ_REL);
+    if (mounting != 0 && mounting <= RB02_COMPASS_MOUNTINGS &&
+        (mounting - 1 != settings.mounting || settings.mountSkewDeg != 0.0f))
+    {
+        set_mounting((uint8_t)(mounting - 1));
+        RB02_CompassStore_Save(&settings);
+    }
     uint32_t filter = __atomic_exchange_n(&pendingFilter, 0, __ATOMIC_ACQ_REL);
     if (filter != 0 && filter - 1 <= RB02_COMPASS_FILTER_MAX && (uint8_t)filter != settings.filterPlus1)
     {
@@ -422,9 +437,7 @@ static void execute_commands(void)
     }
     if (cmds & RB02_COMPASS_CMD_MOUNT_NEXT)
     {
-        settings.mounting = (uint8_t)((settings.mounting + 1) % RB02_COMPASS_MOUNTINGS);
-        settings.mountSkewDeg = 0.0f; /* the skew belonged to the other */
-        RB02_Compass_SetMountingSkew(&compass, settings.mounting, settings.mountSkewDeg);
+        set_mounting((uint8_t)((settings.mounting + 1) % RB02_COMPASS_MOUNTINGS));
         save = true;
     }
     if (cmds & (RB02_COMPASS_CMD_OFFSET_PLUS | RB02_COMPASS_CMD_OFFSET_MINUS | RB02_COMPASS_CMD_OFFSET_PLUS10 |
@@ -682,5 +695,10 @@ void RB02_CompassService_Command(RB02_CompassCommand cmd)
 void RB02_CompassService_SetFilter(uint8_t level)
 {
     __atomic_store_n(&pendingFilter, (uint32_t)level + 1u, __ATOMIC_RELEASE);
+}
+
+void RB02_CompassService_SetMounting(uint8_t mounting)
+{
+    __atomic_store_n(&pendingMounting, (uint32_t)mounting + 1u, __ATOMIC_RELEASE);
 }
 #endif

@@ -78,28 +78,37 @@ static void enter_gyro(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
         s->gyroCorrection = wrap180(lroundf((float)s->lastShown - in->gyroYaw));
 }
 
+bool RB02_HeadingSource_Set(RB02_HeadingSource *s, const RB02_HeadingInputs *in, RB02_HeadingSourceMode mode)
+{
+    if ((mode == RB02_HDG_SRC_MAG && !s->magBuilt) || (mode == RB02_HDG_SRC_TRK && s->noGps))
+        return false;
+    s->chosen = true;
+    if (mode == RB02_HDG_SRC_GYR && s->mode != RB02_HDG_SRC_GYR)
+        enter_gyro(s, in);
+    s->mode = mode;
+    return true;
+}
+
 RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
 {
-    s->chosen = true;
+    RB02_HeadingSourceMode next = s->mode;
     switch (s->mode)
     {
     case RB02_HDG_SRC_MAG:
-        if (s->noGps)
-            enter_gyro(s, in);
-        else
-            s->mode = RB02_HDG_SRC_TRK;
+        next = s->noGps ? RB02_HDG_SRC_GYR : RB02_HDG_SRC_TRK;
         break;
     case RB02_HDG_SRC_TRK:
-        enter_gyro(s, in);
+        next = RB02_HDG_SRC_GYR;
         break;
     case RB02_HDG_SRC_GYR:
     default:
         if (s->magBuilt)
-            s->mode = RB02_HDG_SRC_MAG;
+            next = RB02_HDG_SRC_MAG;
         else if (!s->noGps)
-            s->mode = RB02_HDG_SRC_TRK;
+            next = RB02_HDG_SRC_TRK;
         break;
     }
+    RB02_HeadingSource_Set(s, in, next);
     return s->mode;
 }
 
