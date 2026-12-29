@@ -113,8 +113,7 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 8 suites, ~290 tests, 1 `TEST_IGNORE` marker (in `test_madgwick`; none in
-`test_attitude`, `test_gps`, `test_ems_parser`, `test_slave` or `test_traffic`). Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 13 suites (14 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the
