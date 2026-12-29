@@ -19,7 +19,8 @@ static int64_t s_autoadvance_us = 0;
 int64_t esp_timer_get_time(void)
 {
     int64_t now = s_now_us;
-    s_now_us += s_autoadvance_us;
+    if (s_autoadvance_us != 0) /* no write otherwise: test_snapshot reads it from two threads */
+        s_now_us += s_autoadvance_us;
     return now;
 }
 void host_stub_set_time_us(int64_t us) { s_now_us = us; }

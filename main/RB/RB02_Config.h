@@ -141,6 +141,8 @@ typedef struct
     uint8_t chtAvailable;  /* bit per cylinder */
     uint8_t egtAvailable;
 } RB04_EMSData;
+#define RB04_EMS_OBSOLETE_TICKS 30 /* display ticks without an EMS sentence, then INOP */
+void RB04_EMS_TakeForDisplay(RB04_EMSData *emsData, RB04_EMSData *out);
 #endif
 
 #ifdef RB_ENABLE_SLAVE_DEVICE

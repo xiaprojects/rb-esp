@@ -20,6 +20,17 @@ if(RB_SANITIZE)
   add_compile_options(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
 endif()
+# Thread sanitizer, for test_snapshot: -DRB_SANITIZE_THREAD=ON, not together with the other
+option(RB_SANITIZE_THREAD "Build the host tests with TSan" OFF)
+if(RB_SANITIZE_THREAD)
+  add_compile_options(-g -fsanitize=thread)
+  add_link_options(-fsanitize=thread)
+endif()
+# No critical sections: test_snapshot must fail
+option(RB_TEST_NO_LOCK "Build the host tests with the critical sections turned off" OFF)
+if(RB_TEST_NO_LOCK)
+  add_compile_definitions(RB_TEST_NO_LOCK=1)
+endif()
 
 set(RB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(RB_MAIN "${RB_ROOT}/main")
@@ -159,6 +170,15 @@ target_include_directories(test_bmp280 PRIVATE "${RB_MAIN}/BMP280" "${RB_MAIN}/I
 rb_add_test(test_slave "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/RB/RB02_AttitudeSnapshot.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c" sim/fixture_lines.c)
 target_compile_definitions(test_slave PRIVATE RB_ENABLE_SLAVE_DEVICE=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_slave PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
+
+# The data that passes between tasks, with a writer and a reader thread. The flags
+# are forced, so it builds on every BuildMachine.h.
+find_package(Threads REQUIRED)
+rb_add_test(test_snapshot "${RB_MAIN}/RB/RB02_AttitudeSnapshot.c" "${RB_MAIN}/RB/RB04_NMEA_Parser.c"
+            "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c")
+target_compile_definitions(test_snapshot PRIVATE RB_ENABLE_SLAVE_DEVICE=1 RB_ENABLE_EMS=1)
+target_include_directories(test_snapshot PRIVATE "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
+target_link_libraries(test_snapshot PRIVATE Threads::Threads)
 
 # The console's $RBDIA parser and store, without the screen. The flag is forced, so it
 # builds on every BuildMachine.h.

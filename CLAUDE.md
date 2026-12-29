@@ -113,7 +113,7 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 13 suites (14 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 14 suites (15 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the
@@ -191,6 +191,14 @@ multiple of 3. I2C SDA is GPIO8, the battery is on the AXP2101, EXIO8 is the spe
 The IMU is mounted turned by 180 degrees: `RB_IMU_ROTATED_180` (`RB02_Defines.h`) negates its X and Y, and
 `RB_35_PANEL_ROTATE_180` turns panel, touch and IMU together for a USB connector at the top.
 
+**Data between tasks is copied as one set** (1.7.5, #160). `AttitudePitch`, `AccelFiltered` and the
+others are the driver task's working state: only that task reads them one by one (the compass service
+runs in it). Everything else takes `RB02_Attitude_Get()`, except the closed radar, which
+reads a single value, `AttitudeYaw`. The USB parsers change `lastEmsData`,
+`slaveData` and `remoteCompass` under a short lock, and readers copy them under the same one
+(`RB04_EMS_TakeForDisplay()`, `RB09_Slave_Loop()`, `RB09_Remote_CompassHeading()`). No I2C, print, parsing
+or drawing under a lock. `NMEA_DATA`, the barometer values and the traffic store are still plain globals.
+
 **Feature flags are the architecture.** `main/RB/BuildMachine.h` sets a handful of flags;
 `main/RB/RB02_Defines.h` derives dozens more from them (`#include "BuildMachine.h"` at the
 top), and nearly every module is wrapped in `#ifdef`. Before concluding code is dead or
@@ -234,6 +242,7 @@ reference, and do not copy from it.
 | `RB05_Traffic.c`, `RB05_Radar.c` | traffic list and radar screens |
 | `RB09_Slave.c/.h` | RB-09 remote display: `$RBATT`/`$RBAIR` from USB in place of the local IMU and barometer; `RB09_Slave_FormatAir()`, the master's `$RBAIR`, is in every build. `RB09_Remote_ParseCompass()` reads the master's compass (`$RBATT` 13-16) on every `RB_ENABLE_REMOTE_MAG` build (RB-09, and TRK + USB NMEA): the TRK screen's MAG when no local chip answers |
 | `madgwick.c/.h` | IMU attitude filter |
+| `RB02_AttitudeSnapshot.c/.h` | the attitude as one consistent set between tasks |
 | `RB02_AttitudeMath.c/.h` | pure attitude math around it: aviation Euler angles, output smoothing, GPS compensation, accelerometer trust against load, gyro calibration windows; the driver loop is in `QMI8658.c` |
 | `RB_License.c` | licence tier gating |
 

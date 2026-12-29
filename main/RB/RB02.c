@@ -2705,13 +2705,12 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
 #ifdef RB_ENABLE_EMS
   case RB02_TAB_EMS:
-    //RB04_EMSData emsStatus;
-    //memRandom(&emsStatus, sizeof(emsStatus));
-    singletonConfig()->lastEmsData.obsoleteData++ ;
-    RB04_EMS_Tick(singletonConfig(), &singletonConfig()->lastEmsData);
-    if(singletonConfig()->lastEmsData.obsoleteData>30)
+  {
+    RB04_EMSData emsNow;
+    RB04_EMS_TakeForDisplay(&singletonConfig()->lastEmsData, &emsNow);
+    RB04_EMS_Tick(singletonConfig(), &emsNow);
+    if (emsNow.obsoleteData > RB04_EMS_OBSOLETE_TICKS)
     {
-      singletonConfig()->lastEmsData.obsoleteData = 30;
       if (OperativeWarningVisible == false)
       {
         lv_obj_clear_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
@@ -2725,6 +2724,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     }
     }
     break;
+  }
 #endif
 #ifdef RB_ENABLE_MAP
   case RB02_TAB_MAP:
