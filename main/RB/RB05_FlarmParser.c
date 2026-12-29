@@ -31,7 +31,7 @@
 #include "lvgl.h"
 #include "RB05_FlarmParser.h"
 
-void RB05_FlarmParser_ParseData(const uint8_t *data, uint8_t len)
+void RB05_FlarmParser_ParseData(const uint8_t *data, uint16_t len)
 {
     
 }
