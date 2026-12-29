@@ -36,6 +36,7 @@ int gpio_get_level(gpio_num_t n) { (void)n; return 1; }
 
 /* ---- FreeRTOS ----------------------------------------------------------- */
 void vTaskDelay(TickType_t ticks) { (void)ticks; }
+void vTaskDelete(TaskHandle_t t) { (void)t; }
 BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack, void *arg, UBaseType_t prio, TaskHandle_t *out)
 {
     (void)fn; (void)name; (void)stack; (void)arg; (void)prio;

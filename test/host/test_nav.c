@@ -85,7 +85,7 @@ static const struct { const char *line; RB_NavKey key; } good[] = {
 #define GOOD (sizeof(good) / sizeof(good[0]))
 static RB_NavKey parse(const char *s) { return RB_Nav_Parse((const uint8_t *)s, (uint16_t)strlen(s)); }
 static void usb(const char *s) { RB_Nav_Receive(RB_NAV_PORT_USB, (const uint8_t *)s, (uint16_t)strlen(s), clockUs); }
-static void uart(const char *s) { RB_Nav_FeedUart((const uint8_t *)s, (int)strlen(s), clockUs); }
+static void uart(const char *s) { RB_Nav_Feed(RB_NAV_PORT_UART, (const uint8_t *)s, (int)strlen(s), clockUs); }
 static void tick(void)
 {
     clockUs += 100000;
@@ -179,14 +179,27 @@ void test_the_gps_port_in_reads_cut_anywhere(void)
     const int len = (int)strlen(stream);
     for (int cut = 0; cut <= len; cut++)
     {
-        RB_Nav_FeedUart((const uint8_t *)stream, cut, clockUs);
-        RB_Nav_FeedUart((const uint8_t *)stream + cut, len - cut, clockUs);
+        RB_Nav_Feed(RB_NAV_PORT_UART, (const uint8_t *)stream, cut, clockUs);
+        RB_Nav_Feed(RB_NAV_PORT_UART, (const uint8_t *)stream + cut, len - cut, clockUs);
         clockUs += 1000000;
         TEST_ASSERT_EQUAL_INT(RB_NAV_UP, RB_Nav_Take());
         TEST_ASSERT_EQUAL_INT(RB_NAV_B, RB_Nav_Take());
         TEST_ASSERT_EQUAL_INT(RB_NAV_D, RB_Nav_Take());
         TEST_ASSERT_EQUAL_INT(RB_NAV_NONE, RB_Nav_Take());
     }
+}
+
+void test_the_bytes_of_two_ports_do_not_mix(void)
+{
+    static const char up[] = "$RBCMD,NAV,,UP*2A\n", push[] = "$RBCMD,NAV,,PUSH*31\n";
+    for (size_t k = 0; k < sizeof(push) - 1; k++)
+    {
+        if (k < sizeof(up) - 1)
+            RB_Nav_Feed(RB_NAV_PORT_USB, (const uint8_t *)up + k, 1, clockUs);
+        RB_Nav_Feed(RB_NAV_PORT_UART, (const uint8_t *)push + k, 1, clockUs);
+    }
+    TEST_ASSERT_EQUAL_INT(RB_NAV_UP, RB_Nav_Take());
+    TEST_ASSERT_EQUAL_INT(RB_NAV_PUSH, RB_Nav_Take());
 }
 
 void test_the_gps_port_with_a_line_that_never_ends(void)
@@ -395,6 +408,7 @@ int main(void)
     RUN_TEST(test_dropped_lines);
     RUN_TEST(test_cut_at_every_byte);
     RUN_TEST(test_the_gps_port_in_reads_cut_anywhere);
+    RUN_TEST(test_the_bytes_of_two_ports_do_not_mix);
     RUN_TEST(test_the_gps_port_with_a_line_that_never_ends);
     RUN_TEST(test_a_full_queue_drops_the_new_keys);
     RUN_TEST(test_forty_lines_a_second_from_one_port);

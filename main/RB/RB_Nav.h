@@ -53,8 +53,8 @@ typedef enum
 RB_NavKey RB_Nav_Parse(const uint8_t *line, uint16_t len);
 /* From the task that reads the port: puts the key in the queue, or drops it when the queue is full */
 void RB_Nav_Receive(RB_NavPort port, const uint8_t *line, uint16_t len, int64_t nowUs);
-/* The bytes of the GPS port as they come, cut anywhere */
-void RB_Nav_FeedUart(const uint8_t *data, int len, int64_t nowUs);
+/* The bytes of a port as they come, cut anywhere: the GPS port, and the USB of an image that is the host */
+void RB_Nav_Feed(RB_NavPort port, const uint8_t *data, int len, int64_t nowUs);
 /* LVGL task: the oldest key, RB_NAV_NONE when there is none */
 RB_NavKey RB_Nav_Take(void);
 #endif

@@ -1,0 +1,2 @@
+# The *-USBHOST images, after the other defaults: the USB port belongs to the host, not to the console
+CONFIG_ESP_CONSOLE_NONE=y

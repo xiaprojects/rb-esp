@@ -6,7 +6,9 @@
 #   build/RB-<version>/pixelclock-<MHz>/<prefix><version>-<template>.bin
 # Panels without a pixel clock go straight into build/RB-<version>/. Templates
 # ending in P4 are for the ESP32-P4: built in build/esp32p4 with an sdkconfig of
-# their own, so the ESP32-S3 build and sdkconfig are left alone.
+# their own, so the ESP32-S3 build and sdkconfig are left alone. The same for
+# templates ending in USBHOST, in build/usbhost: a knob plugged into the USB port,
+# with no console on it.
 #
 # The image name, RB_IMAGE_NAME, is <prefix><template>[-<MHz>MHz]. Devices send it in
 # $RBDSP and updates are found by it: never rename a released variant.
@@ -139,6 +141,13 @@ build() {
     if [ sdkconfig.defaults -nt "$BUILD_DIR/sdkconfig" ] || [ sdkconfig.defaults.esp32p4 -nt "$BUILD_DIR/sdkconfig" ]; then
       rm -f "$BUILD_DIR/sdkconfig"
     fi
+  elif [[ $TEMPLATE == *-USBHOST ]]; then
+    BUILD_DIR=build/usbhost
+    IDF_ARGS+=(-B "$BUILD_DIR" -DIDF_TARGET=esp32s3 -DSDKCONFIG="$PWD/$BUILD_DIR/sdkconfig" -DRB_USB_HOST=1)
+    if [ sdkconfig.defaults -nt "$BUILD_DIR/sdkconfig" ] || [ sdkconfig.defaults.esp32s3 -nt "$BUILD_DIR/sdkconfig" ] ||
+       [ sdkconfig.defaults.usbhost -nt "$BUILD_DIR/sdkconfig" ]; then
+      rm -f "$BUILD_DIR/sdkconfig"
+    fi
   fi
 
   cp "$SOURCE" "$HEADER"
@@ -234,6 +243,7 @@ for P in $PIXEL_CLOCKS; do
   build TOUCH-30hz-EMS-USB-2.8 "${T}RB-04-" "RB-04-" app "$P"
 
   build NONTOUCH-30hz-GPS-2.8 "${T}RB-02-" "RB-02-" app "$P"
+  build NONTOUCH-30hz-GPS-2.8-USBHOST "${T}RB-02-" "RB-02-" app "$P"
   build TOUCH-30hz-GPS-2.1 "${T}RB-02-" "RB-02-" app "$P"
   build TOUCH-30hz-GPS-2.8 "${T}RB-02-" "RB-02-" app "$P"
 

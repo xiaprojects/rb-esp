@@ -36,6 +36,9 @@ The script also writes `RB_IMAGE_NAME`, the file name without the version and wi
 field 18, and an update is found by it: never rename a released variant. Without the closed sources it ends in `-public`; built
 by hand it is empty.
 
+A `*-USBHOST` image is for a knob plugged into the USB port. It has no console and nothing appears on a computer; to flash
+the display again hold BOOT while you connect it.
+
 **Screens.** `CLAUDE.md` describes a simulator that draws the screens on a computer. On 2026-12-25 only its README is
 published, so check a changed screen on the display.
 

@@ -220,6 +220,13 @@ void RB_Debug_Update_Label(int x,int y,int c)
 #include "RB_Usb.c"
 #endif
 
+#ifdef RB_ENABLE_USB_HOST
+#include "RB_UsbHost.h"
+#if defined(RB_ENABLE_USB_NMEA) || defined(RB_ENABLE_USB_FLARM) || defined(RB_ENABLE_EMS) || defined(RB_ENABLE_SLAVE_DEVICE)
+#error RB_ENABLE_USB_HOST: this image takes its data from a computer on the same USB port
+#endif
+#endif
+
 void RB02_Main();
 void Set_Backlight(uint8_t Light);
 void app_main(void)
@@ -298,4 +305,8 @@ void app_main(void)
 #endif
         LVGL_unlock();
     }
+#ifdef RB_ENABLE_USB_HOST
+    // Last: whatever happens on the USB port, the instruments are already there
+    RB_UsbHost_Start();
+#endif
 }

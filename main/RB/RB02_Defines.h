@@ -241,7 +241,13 @@
 
 // 1.7.5 RBP-008: every build reads USB and obeys the $RBCMD of its groups, also without touch: RB_CmdApply.c.
 // It does not change where the GPS or the traffic comes from
+// 1.7.5 RBP-015: RB_ENABLE_USB_HOST turns the USB port round: this unit is the host of a remote knob
+// (RB_UsbHost.c). Then nothing reads or prints on USB: no console, no hello, no $RBCMD but the knob's.
+// Only in the *-USBHOST templates: BuildMachine-2.0.* gives them their own sdkconfig and component
+//#define RB_ENABLE_USB_HOST 1
+#ifndef RB_ENABLE_USB_HOST
 #define RB_ENABLE_CMD 1
+#endif
 // 1.7.5 RBP-015: a remote knob, $RBCMD,NAV on USB and on the GPS port: RB_Nav.c, RB02_Knob.c.
 // Not an RB-09: it prints back each line it receives
 #if !defined(RB_ENABLE_SLAVE_DEVICE) && !defined(RB_ENABLE_NAV)

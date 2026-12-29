@@ -1,0 +1,4 @@
+## Espressif's driver for a USB serial device, with this unit as the host.
+## Only the *-USBHOST images have it: /CMakeLists.txt adds this folder with -DRB_USB_HOST=1
+dependencies:
+  espressif/usb_host_cdc_acm: "2.4.1"
