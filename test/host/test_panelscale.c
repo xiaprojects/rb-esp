@@ -29,7 +29,7 @@ static void check_against_reference(int w, int h)
 {
     uint16_t *in = malloc((size_t)w * h * 2), *buf = malloc((size_t)w * h * 2);
     for (int i = 0; i < w * h; i++)
-        in[i] = (uint16_t)(rand() ^ (rand() << 5));
+        in[i] = (uint16_t)(rand() ^ ((unsigned)rand() << 5));
     memcpy(buf, in, (size_t)w * h * 2);
     RB_PanelScale_Shrink(buf, (uint32_t)w, (uint32_t)h);
     const int ow = w / 3 * 2, oh = h / 3 * 2;
