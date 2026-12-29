@@ -122,6 +122,18 @@ void lv_memset_00(void *dst, size_t len);
 lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b); /* RGB565 */
 lv_color_t lv_color_white(void);
 lv_color_t lv_color_black(void);
+/* The tab view and the message box, for RB02_Knob.c: test_nav.c has the fakes */
+typedef struct { uint16_t tab_cur; } lv_tabview_t;
+enum { LV_BTNMATRIX_CTRL_CHECKED = 0x0100, LV_ANIM_OFF = 0, LV_PART_ITEMS = 0x050000, LV_OPA_COVER = 255 };
+void lv_obj_set_style_bg_opa(lv_obj_t *obj, uint8_t value, uint32_t selector);
+void lv_tabview_set_act(lv_obj_t *obj, uint32_t id, int anim);
+lv_obj_t *lv_msgbox_get_btns(lv_obj_t *obj);
+const char *lv_btnmatrix_get_btn_text(const lv_obj_t *obj, uint16_t btn_id);
+void lv_btnmatrix_set_btn_ctrl(lv_obj_t *obj, uint16_t btn_id, int ctrl);
+void lv_btnmatrix_clear_btn_ctrl_all(lv_obj_t *obj, int ctrl);
+bool lv_btnmatrix_has_btn_ctrl(lv_obj_t *obj, uint16_t btn_id, int ctrl);
+void lv_btnmatrix_set_selected_btn(lv_obj_t *obj, uint16_t btn_id);
+int lv_event_send(lv_obj_t *obj, int event_code, void *param);
 lv_coord_t lv_disp_get_hor_res(lv_disp_t *disp);
 lv_coord_t lv_disp_get_ver_res(lv_disp_t *disp);
 int16_t lv_trigo_sin(int16_t angle);

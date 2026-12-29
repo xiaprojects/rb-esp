@@ -61,6 +61,10 @@ uint8_t RB09_Remote_ParseCompass(const uint8_t *data, uint16_t len, RB09_RemoteC
 #if defined(RB_ENABLE_CMD)
 #include "RB_CmdApply.h"
 #endif
+#if defined(RB_ENABLE_NAV)
+#include "RB_Nav.h"
+#include "esp_timer.h"
+#endif
 void usb_console_input_thread(void *parameter)
 {
     uint8_t command_buffer[256] = {0};
@@ -105,6 +109,10 @@ void usb_console_input_thread(void *parameter)
                     #if defined(RB_ENABLE_CMD)
                     // Confirms and queues it: rb_increase_lvgl_tick() obeys it
                     RB_Cmd_Receive(command_buffer, buffer_index);
+                    #endif
+                    #if defined(RB_ENABLE_NAV)
+                    // The knob: queued too, RB02_Knob_Tick() does it
+                    RB_Nav_Receive(RB_NAV_PORT_USB, command_buffer, buffer_index, esp_timer_get_time());
                     #endif
                     buffer_index = 0;
                 }

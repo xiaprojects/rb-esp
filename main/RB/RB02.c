@@ -91,6 +91,8 @@ void DidYouJoinedDiscord()
 #include "RB02_CompassSetup.h"
 #include "RB02_SharedSettings.h"
 #include "RB_CmdApply.h"
+#include "RB_Nav.h"
+#include "RB02_Knob.h"
 
 // 1.1.19 GPS MAP
 #include "RB02_NMEA.h"
@@ -1193,10 +1195,19 @@ uint16_t nmea_GGA_mini_parser(const uint8_t *sentence, uint16_t length)
 #ifdef RB_ENABLE_GPS
 void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId);
 #ifdef RB_ENABLE_UART
+// The screen shown has read the GPS port in this tick: see uart_fetch_nav()
+static bool uartFetched = false;
+#ifdef RB_ENABLE_NAV
+static void NMEA_ParseHeld(void);
+#endif
 void uart_fetch_data()
 {
+  uartFetched = true;
   if (GpsSpeed0ForDisable == 0)
     return;
+#ifdef RB_ENABLE_NAV
+  NMEA_ParseHeld();
+#endif
 
 #ifdef RB_ENABLE_NavCore
   // In NavCore mode, SC16IS IRQ task fills a stream buffer. We only drain it here and parse NMEA
@@ -1320,6 +1331,55 @@ static void NMEA_ParseSentences(const uint8_t *data, const int rxBytes)
 static uint8_t nmeaCarry[NMEA_SENTENCE_MAX + 1];
 static uint8_t nmeaCarryLen = 0;
 #define NMEA_IS_EOL(c) ((c) == '\n' || (c) == '\r')
+
+#ifdef RB_ENABLE_NAV
+// RBP-015: what the GPS sent while a screen that does not use it was shown, see uart_fetch_nav(). The
+// newest bytes, for the next screen that does: it is not INOP until the next fix. Not after 2 s of
+// silence: a receiver that stopped must not look alive
+#define NMEA_HELD_MAX 1024 // a whole second at 9600 baud: some receivers send 450 bytes for each fix
+#define NMEA_HELD_US 2000000
+static uint8_t nmeaHeld[NMEA_HELD_MAX + 1];
+static int nmeaHeldLen = 0;
+static int64_t nmeaHeldAt = 0;
+
+static void NMEA_Hold(const uint8_t *data, int len)
+{
+  nmeaCarryLen = 0; // its other half is among these bytes
+  if (len > NMEA_HELD_MAX)
+  {
+    data += len - NMEA_HELD_MAX;
+    len = NMEA_HELD_MAX;
+  }
+  int keep = NMEA_HELD_MAX - len;
+  if (keep > nmeaHeldLen)
+    keep = nmeaHeldLen;
+  memmove(nmeaHeld, nmeaHeld + nmeaHeldLen - keep, keep);
+  memcpy(nmeaHeld + keep, data, len);
+  nmeaHeldLen = keep + len;
+  nmeaHeldAt = esp_timer_get_time();
+}
+
+static void NMEA_ParseHeld(void)
+{
+  if (nmeaHeldLen == 0)
+    return;
+  if (esp_timer_get_time() - nmeaHeldAt <= NMEA_HELD_US)
+  {
+    int end = nmeaHeldLen;
+    while (end > 0 && !NMEA_IS_EOL(nmeaHeld[end - 1]))
+      end--;
+    // The sentence that is not whole yet: the next read completes it
+    if (end < nmeaHeldLen && nmeaHeld[end] == '$' && nmeaHeldLen - end <= NMEA_SENTENCE_MAX)
+    {
+      nmeaCarryLen = nmeaHeldLen - end;
+      memcpy(nmeaCarry, nmeaHeld + end, nmeaCarryLen);
+    }
+    nmeaHeld[end] = 0;
+    NMEA_ParseSentences(nmeaHeld, end);
+  }
+  nmeaHeldLen = 0;
+}
+#endif
 #endif
 
 void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
@@ -1359,6 +1419,10 @@ void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
 #ifdef RB_ENABLE_GPS
     if (SourceId == RB01_GPS_PROTOCOL_UART)
     {
+#ifdef RB_ENABLE_NAV
+      // RBP-015: a knob on the GPS port. Not from Bluetooth, and RB_Usb.c reads the USB line
+      RB_Nav_FeedUart(data, rxBytes, esp_timer_get_time());
+#endif
       if (nmeaCarryLen > 0)
       {
         // Complete the kept sentence with this read, up to its first line end
@@ -1405,6 +1469,29 @@ void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
     lv_label_set_text(GPSDiag_NMEADebugSummary, (char *)(data));
   }
 #endif
+}
+#endif
+
+#if defined(RB_ENABLE_GPS) && defined(RB_ENABLE_UART) && defined(RB_ENABLE_NAV)
+// RBP-015: the screens that do not use the GPS (altimeter, variometer, turn, G-meter, checklist) do not
+// read its port either, and a knob on it could not leave them. Here it is read for the knob alone: the
+// GPS data waits for the next screen that uses it, as it did in the driver's buffer
+static void uart_fetch_nav(void)
+{
+  if (GpsSpeed0ForDisable == 0)
+    return;
+  static uint8_t data[256];
+#ifdef RB_ENABLE_NavCore
+  StreamBufferHandle_t sb = rb_navcore_gps_stream();
+  int rxBytes = sb ? (int)xStreamBufferReceive(sb, data, sizeof(data), 0) : 0;
+#else
+  int rxBytes = uart_read_bytes(UART_N, data, sizeof(data), 0);
+#endif
+  if (rxBytes > 0)
+  {
+    RB_Nav_FeedUart(data, rxBytes, esp_timer_get_time());
+    NMEA_Hold(data, rxBytes);
+  }
 }
 #endif
 void nvsRestoreGMeter()
@@ -2527,6 +2614,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     RB_Cmd_Process();
   }
 #endif
+#ifdef RB_ENABLE_NAV
+  RB02_Knob_Tick(workflow > 100);
+#endif
 
   static uint16_t lastTab = 0;
 
@@ -3029,6 +3119,14 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   }
   break;
   }
+
+#if defined(RB_ENABLE_GPS) && defined(RB_ENABLE_UART) && defined(RB_ENABLE_NAV)
+  if (!uartFetched)
+  {
+    uart_fetch_nav();
+  }
+  uartFetched = false;
+#endif
 
 #ifdef RB_ENABLE_QMI8658
   {

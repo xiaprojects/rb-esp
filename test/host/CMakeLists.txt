@@ -245,6 +245,10 @@ else()
   rb_cmd_variant(off     RB-02-NONTOUCH-30hz-GPS-2.8)
 endif()
 
+# RBP-015: the knob's keys, from a line or from the bytes of the GPS port, and what each one does
+rb_add_test(test_nav "${RB_MAIN}/RB/RB_Nav.c")
+target_compile_definitions(test_nav PRIVATE RB_ENABLE_NAV=1)
+
 # The console's $RBDIA parser and store, without the screen. The flag is forced, so it
 # builds on every BuildMachine.h.
 rb_add_test(test_rbdia "${RB_MAIN}/RB/RB02_RBDia.c")
@@ -299,8 +303,8 @@ configure_file("${CMAKE_CURRENT_BINARY_DIR}/gen/rb02_gps_slice.inc.tmp"
                "${CMAKE_CURRENT_BINARY_DIR}/gen/rb02_gps_slice.inc" COPYONLY)
 message(STATUS "test_gps: RB02.c GPS slice starts at line ${rb02_line}")
 
-rb_add_test(test_gps "${RB_MAIN}/RB/RB02_GUIHelpers.c" "${RB_MAIN}/RB/RB02_RBDia.c" sim/fixture_lines.c)
-target_compile_definitions(test_gps PRIVATE RB_ENABLE_GPS=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+rb_add_test(test_gps "${RB_MAIN}/RB/RB02_GUIHelpers.c" "${RB_MAIN}/RB/RB02_RBDia.c" "${RB_MAIN}/RB/RB_Nav.c" sim/fixture_lines.c)
+target_compile_definitions(test_gps PRIVATE RB_ENABLE_NAV=1 RB_ENABLE_GPS=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_gps PRIVATE sim "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
 # Traffic integration: FLARM / ADS-B sentences -> parser -> store -> screens.

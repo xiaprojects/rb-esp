@@ -113,7 +113,7 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 18 suites (19 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 19 suites (20 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the
@@ -240,6 +240,7 @@ reference, and do not copy from it.
 | `RB04_EMS.c`, `RB04_NMEA_Parser.c` | engine monitoring, `$RBEMS`/`$RBCYL` parser |
 | `RB_Cmd.c/.h`, `RB04_EmsBand.c/.h` | RBP-008: the `$RBCMD` parser and the limits of the engine colours. Pure, in every build. The engine bars use the colours |
 | `RB_CmdApply.c/.h`, `RB_CmdGroups.c` | `$RBCMD` obeyed, in every build (`RB_ENABLE_CMD`): the USB task parses, confirms and queues, `rb_increase_lvgl_tick()` applies. Never apply one in the USB task. `RB_Cmd_Groups()` is field 16 of the hello |
+| `RB_Nav.c/.h`, `RB02_Knob.c/.h` | RBP-015: a remote knob (`$RBCMD,NAV`), in every build but the RB-09 (`RB_ENABLE_NAV`). `RB_Nav.c` turns a USB line or the bytes of the GPS port into a key, never from Bluetooth; `RB02_Knob_Tick()` does it as the tap would, and answers the question on the screen. The screens that do not use the GPS read its port for the knob alone: `uart_fetch_nav()` |
 | `RB02_SharedSettings.c/.h` | settings that a button and a command share. A new speed dial (`ARC`) waits here for the next power-on: the needle uses `degreeStart` ... `speedRed` at once, but the dial is drawn once |
 | `RB05_FlarmParser.c/.h` | `$PFLAA`/`$PFLAU` parser, traffic store, stream reassembly |
 | `RB05_Traffic.c`, `RB05_Radar.c` | traffic list and radar screens |
