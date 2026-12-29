@@ -346,6 +346,9 @@ void test_unknown_sentence_returns_zero(void)
 {
     ems.rpm = 2450;
     TEST_ASSERT_EQUAL_UINT8(0, parse("$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"));
+    /* Covers: RBP-008-24. The hello of an RB-02 and of an RB-01 */
+    TEST_ASSERT_EQUAL_UINT8(0, parse("$RBDSP,2,28,1.7.5,TMIAGU,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812,1,21F,esp32s3,RB-02-TOUCH-30hz-USB-2.8-20MHz*7C"));
+    TEST_ASSERT_EQUAL_UINT8(0, parse("$RBDSP,1,,v2.4.3,,,,,5400,,,,,,,1,0,,*25"));
     TEST_ASSERT_EQUAL_UINT16(2450, ems.rpm);
 }
 

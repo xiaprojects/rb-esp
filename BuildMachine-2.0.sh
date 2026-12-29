@@ -8,6 +8,9 @@
 # ending in P4 are for the ESP32-P4: built in build/esp32p4 with an sdkconfig of
 # their own, so the ESP32-S3 build and sdkconfig are left alone.
 #
+# The image name, RB_IMAGE_NAME, is <prefix><template>[-<MHz>MHz]. Devices send it in
+# $RBDSP and updates are found by it: never rename a released variant.
+#
 # Usage: ./BuildMachine-2.0.sh [PATTERN...]
 #   PATTERN       optional shell globs; only variants whose <prefix><template>
 #                 matches one of them are built, e.g. "RB-07-*" or "*EMS*"
@@ -101,6 +104,8 @@ selected() {
 build() {
   local TEMPLATE=$1 SOURCE_PREFIX=$2 OUT_PREFIX=$3 IDF_MODE=$4 PIXEL_CLOCK=${5:-}
   local OUTDIR="$OUTROOT" OUTFILE SOURCE
+  # What the device says it is, $RBDSP field 18: the file name without the version
+  local IMAGE_NAME="$OUT_PREFIX$TEMPLATE${PIXEL_CLOCK:+-${PIXEL_CLOCK}MHz}"
   local CHIP=esp32s3 BUILD_DIR=build BOOTLOADER_OFFSET=0x0000 FLASH_SIZE=16MB
   # JOINED_DISCORD lifts the compile guard in main/RB/RB02.h (see main/CMakeLists.txt)
   local IDF_ARGS=(-DJOINED_DISCORD=1 "-DRB_COMMERCIAL_DIR=$COMMERCIAL")
@@ -140,6 +145,7 @@ build() {
   {
     echo
     echo "#define RB_VERSION \"$VERSION\""
+    echo "#define RB_IMAGE_NAME \"$IMAGE_NAME\""
     if [ -n "$PIXEL_CLOCK" ]; then
       echo "#define EXAMPLE_LCD_PIXEL_CLOCK_MHZ $PIXEL_CLOCK"
     fi

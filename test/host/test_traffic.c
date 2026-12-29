@@ -178,8 +178,13 @@ void test_non_traffic_sentences_are_ignored(void)
         "$GPGSA,A,3,,,,,,,,,,,,,1.0,1.0,1.0*33\r\n"
         "$RPYL,-38,62,334,-41,0,993,0\r\n"
         "$PGRMZ,918,f,3*1B\r\n";
+    /* Covers: RBP-008-24. The hello of an RB-02 and of an RB-01 */
+    static const char *hello =
+        "$RBDSP,2,28,1.7.5,TMIAGU,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812,1,21F,esp32s3,RB-02-TOUCH-30hz-USB-2.8-20MHz*7C\r\n"
+        "$RBDSP,1,,v2.4.3,,,,,5400,,,,,,,1,0,,*25\r\n";
     replay_set_clock(19, 18, 30);
     RB05_FlarmParser_ParseData((const uint8_t *)noise, (uint8_t)strlen(noise));
+    RB05_FlarmParser_ParseData((const uint8_t *)hello, (uint16_t)strlen(hello));
     TEST_ASSERT_EQUAL_INT(0, stored_count());
 }
 

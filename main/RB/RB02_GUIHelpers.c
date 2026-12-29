@@ -256,7 +256,7 @@ float RB02_CH32BatteryVolts(uint16_t raw)
 
 int RB02_FormatDeviceStatus(char *buf, size_t size, const RB02_DeviceStatus *status)
 {
-    return snprintf(buf, size, "$RBDSP,%d,%d,%s,%s,%llX,%d,%d,%lu,%d,%.2f,%s,%X,%lu,%lu",
+    return snprintf(buf, size, "$RBDSP,%d,%d,%s,%s,%llX,%d,%d,%lu,%d,%.2f,%s,%X,%lu,%lu,%d,%lX,%s,%s",
                     status->productLine,
                     status->displaySize,
                     status->version != NULL ? status->version : "",
@@ -270,7 +270,11 @@ int RB02_FormatDeviceStatus(char *buf, size_t size, const RB02_DeviceStatus *sta
                     status->screen != NULL ? status->screen : "",
                     (unsigned int)status->operative,
                     (unsigned long)status->minFreeHeap,
-                    (unsigned long)status->sdFreeMiB);
+                    (unsigned long)status->sdFreeMiB,
+                    status->protocolVersion,
+                    (unsigned long)status->commandGroups,
+                    status->chip != NULL ? status->chip : "",
+                    status->image != NULL ? status->image : "");
 }
 
 uint8_t RB02_DeviceStatusDue(int64_t nowUs, int64_t *lastUs)

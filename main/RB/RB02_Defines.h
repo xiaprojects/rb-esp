@@ -54,6 +54,17 @@
 #define RB_LICENSE_TYPE_DEVELOPER   3
 
 #include "BuildMachine.h"
+
+// 1.7.5 Which firmware file this is, field 18 of $RBDSP: a host compares it whole to find the update.
+// The build script writes RB_IMAGE_NAME, the name of the released file without its version, and never
+// changes a released one. Empty = unknown: a build made by hand.
+#ifndef RB_IMAGE_NAME
+#define RB_IMAGE_ID ""
+#elif defined(RB_COMMERCIAL_SOURCES)
+#define RB_IMAGE_ID RB_IMAGE_NAME
+#else
+#define RB_IMAGE_ID RB_IMAGE_NAME "-public" // stub traffic, not a release
+#endif
 //#define RB_02_DISPLAY_TOUCH 1
 #define RB_ENABLE_SETUP 1
 

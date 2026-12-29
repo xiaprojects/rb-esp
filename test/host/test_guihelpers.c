@@ -398,6 +398,8 @@ static RB02_DeviceStatus example_status(void)
         .macId = 0xF412FA9C1E20ULL, .licenseType = 0, .licenseStatus = 0,
         .uptimeSeconds = 3600, .resetReason = 1, .supplyVolts = 12.31f,
         .screen = "ATT", .operative = 0x07, .minFreeHeap = 183420, .sdFreeMiB = 29812,
+        .protocolVersion = RB02_DEVICE_PROTOCOL_VERSION, .commandGroups = 0,
+        .chip = "esp32s3", .image = "RB-02-TOUCH-30hz-GPS-2.8-20MHz",
     };
     return s;
 }
@@ -413,40 +415,91 @@ static int count_fields(const char *s)
 
 void test_device_status_matches_documented_example(void)
 {
-    char buf[160];
+    char buf[RB02_DEVICE_STATUS_SIZE];
     RB02_DeviceStatus s = example_status();
     int n = RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
-    TEST_ASSERT_EQUAL_STRING("$RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812", buf);
+    TEST_ASSERT_EQUAL_STRING("$RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812,1,0,esp32s3,"
+                             "RB-02-TOUCH-30hz-GPS-2.8-20MHz", buf);
     TEST_ASSERT_EQUAL_INT((int)strlen(buf), n);
+}
+
+/* Covers: RBP-008-10. The lines of rb-platform docs/rbp-008/interfaces.md, A */
+static void assert_wire(const char *expected, const RB02_DeviceStatus *s)
+{
+    char buf[RB02_DEVICE_STATUS_SIZE];
+    char line[RB02_DEVICE_STATUS_SIZE + 4];
+    RB02_FormatDeviceStatus(buf, sizeof(buf), s);
+    snprintf(line, sizeof(line), "%s*%02X", buf, nmeaChecksum(buf));
+    TEST_ASSERT_EQUAL_STRING(expected, line);
+}
+
+void test_device_status_matches_the_shared_interface_lines(void)
+{
+    RB02_DeviceStatus s = example_status();
+    s.version = "1.7.5";
+    s.model = "TMIAGU";
+    s.image = "RB-02-TOUCH-30hz-USB-2.8-20MHz";
+    assert_wire("$RBDSP,2,28,1.7.5,TMIAGU,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812,"
+                "1,0,esp32s3,RB-02-TOUCH-30hz-USB-2.8-20MHz*09", &s);
+    s.commandGroups = 0x21F;
+    assert_wire("$RBDSP,2,28,1.7.5,TMIAGU,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812,"
+                "1,21F,esp32s3,RB-02-TOUCH-30hz-USB-2.8-20MHz*7C", &s);
+}
+
+/* Covers: RBP-008-10. A host of 1.7.4 reads fields 1 to 14 as before */
+void test_device_status_keeps_the_174_sentence_first(void)
+{
+    static const char v174[] = "$RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,3600,1,12.31,ATT,7,183420,29812";
+    char buf[RB02_DEVICE_STATUS_SIZE];
+    RB02_DeviceStatus s = example_status();
+    RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
+    TEST_ASSERT_EQUAL_STRING_LEN(v174, buf, sizeof(v174) - 1);
+    TEST_ASSERT_EQUAL_CHAR(',', buf[sizeof(v174) - 1]);
+}
+
+/* RB02.c drops a sentence whose length says it was cut */
+void test_device_status_too_small_buffer_is_reported_not_overrun(void)
+{
+    char buf[80];
+    memset(buf, 'Z', sizeof(buf));
+    RB02_DeviceStatus s = example_status();
+    int n = RB02_FormatDeviceStatus(buf, 64, &s);
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(64, n);
+    TEST_ASSERT_EQUAL_CHAR(0, buf[63]);
+    for (int i = 64; i < 80; i++)
+        TEST_ASSERT_EQUAL_CHAR('Z', buf[i]);
 }
 
 void test_device_status_keeps_the_hello_fields_first(void)
 {
     /* The former $RB hello: line, display, version, model, MAC, licence type
        and status, in that order; status fields only ever come after them. */
-    char buf[160];
+    char buf[RB02_DEVICE_STATUS_SIZE];
     RB02_DeviceStatus s = example_status();
     RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
     TEST_ASSERT_EQUAL_STRING_LEN("$RBDSP,2,28,1.7.4,TMI,F412FA9C1E20,0,0,", buf, 39);
-    TEST_ASSERT_EQUAL_INT(15, count_fields(buf));
+    TEST_ASSERT_EQUAL_INT(19, count_fields(buf)); /* the name and 18 fields */
 }
 
 void test_device_status_missing_strings_leave_empty_fields(void)
 {
-    char buf[160];
+    char buf[RB02_DEVICE_STATUS_SIZE];
     RB02_DeviceStatus s = example_status();
     s.version = NULL;
     s.model = NULL;
     s.screen = NULL;
+    s.chip = NULL;
+    s.image = NULL;
     s.supplyVolts = 0;
     s.sdFreeMiB = 0;
     RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
-    TEST_ASSERT_EQUAL_STRING("$RBDSP,2,28,,,F412FA9C1E20,0,0,3600,1,0.00,,7,183420,0", buf);
+    TEST_ASSERT_EQUAL_STRING("$RBDSP,2,28,,,F412FA9C1E20,0,0,3600,1,0.00,,7,183420,0,1,0,,", buf);
+    TEST_ASSERT_EQUAL_INT(19, count_fields(buf));
 }
 
 void test_device_status_worst_case_fits_the_firmware_buffer(void)
 {
-    /* RB02.c formats into 160 bytes: a long git describe version, every
+    /* RB02.c formats into RB02_DEVICE_STATUS_SIZE bytes: a long git describe version, every
        feature letter and every number at its widest must still fit. */
     char model[50];
     memset(model, 'X', sizeof(model) - 1);
@@ -456,15 +509,17 @@ void test_device_status_worst_case_fits_the_firmware_buffer(void)
         .macId = 0xFFFFFFFFFFFFULL, .licenseType = 2, .licenseStatus = 2,
         .uptimeSeconds = 0xFFFFFFFFu, .resetReason = 15, .supplyVolts = 99.99f,
         .screen = "UNK", .operative = 0x0F, .minFreeHeap = 0xFFFFFFFFu, .sdFreeMiB = 0xFFFFFFFFu,
+        .protocolVersion = 99, .commandGroups = 0xFFFFFFFFu, .chip = "esp32s3",
+        .image = "RB-05-TOUCH-30hz-TRAFFIC-WIRED-USB-2.8-20MHz-public",
     };
-    char buf[160];
+    char buf[RB02_DEVICE_STATUS_SIZE];
     int n = RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
     TEST_ASSERT_TRUE(n > 0 && n < (int)sizeof(buf) - 5); /* room for "*hh" */
 }
 
 void test_device_status_checksum_is_standard_nmea(void)
 {
-    char buf[160];
+    char buf[RB02_DEVICE_STATUS_SIZE];
     RB02_DeviceStatus s = example_status();
     RB02_FormatDeviceStatus(buf, sizeof(buf), &s);
     uint8_t x = 0;
@@ -576,6 +631,9 @@ int main(void)
     RUN_TEST(test_ch32_battery_volts_scale);
     RUN_TEST(test_ch32_battery_volts_clamps_out_of_range_raw);
     RUN_TEST(test_device_status_matches_documented_example);
+    RUN_TEST(test_device_status_matches_the_shared_interface_lines);
+    RUN_TEST(test_device_status_keeps_the_174_sentence_first);
+    RUN_TEST(test_device_status_too_small_buffer_is_reported_not_overrun);
     RUN_TEST(test_device_status_keeps_the_hello_fields_first);
     RUN_TEST(test_device_status_missing_strings_leave_empty_fields);
     RUN_TEST(test_device_status_worst_case_fits_the_firmware_buffer);
