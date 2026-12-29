@@ -30,6 +30,7 @@ the same dialect ESP-IDF uses).
 | `test_guihelpers` | `RB/RB02_GUIHelpers.c`   | NMEA coordinate/checksum helpers, QNH suggestion, model string |
 | `test_ems_parser` | `RB/RB04_NMEA_Parser.c`  | `$RBEMS` / `$RBCYL` engine-monitor sentence parser |
 | `test_slave`      | `RB/RB09_Slave.c`        | RB-09 remote display: `$RBATT` / `$RBAIR` parser, the loop that feeds the instruments and raises the INOP when the link goes stale, the RB-02 `$RBAIR` sender round-tripped through both, and the master's compass (`$RBATT` fields 13-16, `RB09_Remote_ParseCompass()`) against RB-01's goldens |
+| `test_snapshot`   | `RB/RB02_AttitudeSnapshot.c`, `RB/RB04_NMEA_Parser.c`, `RB/RB09_Slave.c` | the data that passes between tasks: a writer and a reader thread, and no set may mix two writes. See [Sanitizers](#sanitizers) |
 | `test_ec11`       | `RB/RB02_NavCore.c`      | EC11 rotary encoder state machine and EC11→touch mapping |
 | `test_traffic`    | `RB/RB05_FlarmParser.c`, `RB/RB05_Traffic.c`, `RB/RB05_Radar.c` | FLARM / ADS-B traffic: sentence → store → traffic list and radar screens |
 | `test_gps`        | `RB/RB02.c` (GPS section only), `RB/RB02_GUIHelpers.c` | `$GPRMC` / `$GPGGA` → `NMEA_DATA`, auto-QNH, attitude compensation, replayed receiver session |
@@ -313,6 +314,14 @@ Both the signed-integer overflow and the out-of-bounds read this used to find
 in `RB05_FlarmParser.c` are fixed; the suite is expected to be clean. Two of the
 regression tests above can only be fully verified this way, since the defects
 they pin were undefined behaviour rather than wrong output.
+
+`test_snapshot` runs two threads. The thread sanitizer needs a build of its own, and
+`-DRB_TEST_NO_LOCK=ON` turns the critical sections off, to show that the suite then fails:
+
+```sh
+cmake -S test/host -B build/host-tsan -DRB_SANITIZE_THREAD=ON
+cmake --build build/host-tsan --target test_snapshot && ./build/host-tsan/test_snapshot
+```
 
 ## How it works
 

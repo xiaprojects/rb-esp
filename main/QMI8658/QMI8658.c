@@ -76,6 +76,7 @@
 #include <string.h>
 #include "RB02_Config.h"
 #include "RB02_DriverFactory.h"
+#include "RB02_AttitudeSnapshot.h"
 extern uint8_t EnableAttitudeMadgwick;
 extern IMUdata Accel;
 extern IMUdata Gyro;
@@ -512,6 +513,8 @@ void QMI8658_Loop(void)
     gyroCalibrationStep();
     getAttitude();
     getGFactor();
+    // 1.7.5 #160 Before attitudeValidMs: a reader that finds it valid gets this sample or a later one
+    RB02_Attitude_Publish(lastFreshMs, !attitudeSettling && !gyroBiasLost);
     if (!attitudeSettling && !gyroBiasLost)
         attitudeValidMs = lastFreshMs;
 }

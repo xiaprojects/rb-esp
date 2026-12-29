@@ -30,6 +30,7 @@
 #include "RB02_CompassSetup.h"
 #ifdef RB_ENABLE_SETUP
 #include "RB02_DriverFactory.h"
+#include "RB02_AttitudeSnapshot.h"
 #include <stdio.h>
 #include "nvs_flash.h"
 
@@ -228,27 +229,29 @@ static void event_handler_set_panel_alignment(lv_event_t *e)
   lv_event_code_t code = lv_event_get_code(e);
   if (code == LV_EVENT_CLICKED)
   {
-    if (AccelFiltered.x > 0.99999 || AccelFiltered.x < -0.99999)
+    RB02_AttitudeSnapshot att;
+    RB02_Attitude_Get(&att);
+    if (att.accel.x > 0.99999 || att.accel.x < -0.99999)
     {
       PanelAlignment.x = 0;
     }
     else
     {
-      PanelAlignment.x = acosf(AccelFiltered.x) * RAD2DEG;
-      if (AccelFiltered.z < 0)
+      PanelAlignment.x = acosf(att.accel.x) * RAD2DEG;
+      if (att.accel.z < 0)
       {
         PanelAlignment.x = -PanelAlignment.x;
       }
     }
 
 
-    if (AccelFiltered.y > 0.99999 || AccelFiltered.y < -0.99999)
+    if (att.accel.y > 0.99999 || att.accel.y < -0.99999)
     {
       PanelAlignment.y = 0;
     }
     else
     {
-      PanelAlignment.y = acosf(AccelFiltered.y) * RAD2DEG;
+      PanelAlignment.y = acosf(att.accel.y) * RAD2DEG;
     }
 
     char buf[16 + 8];

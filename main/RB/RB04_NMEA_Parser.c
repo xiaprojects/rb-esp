@@ -37,6 +37,7 @@
  */
 
 #include "RB02_Config.h"
+#include "freertos/FreeRTOS.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -255,6 +256,21 @@ static void RB04_CYL_Apply(RB04_EMSData *emsData, const RB04_Field *fields, int 
     }
 }
 
+/* 1.7.5 #160 The USB task writes RB04_EMSData, the display task reads it: held for a copy only */
+static portMUX_TYPE emsDataMux = portMUX_INITIALIZER_UNLOCKED;
+
+/* Display task, once per tick: one tick older, and a copy of it all. More than
+ * RB04_EMS_OBSOLETE_TICKS in out->obsoleteData is INOP. */
+void RB04_EMS_TakeForDisplay(RB04_EMSData *emsData, RB04_EMSData *out)
+{
+    portENTER_CRITICAL(&emsDataMux);
+    emsData->obsoleteData++;
+    *out = *emsData;
+    if (emsData->obsoleteData > RB04_EMS_OBSOLETE_TICKS)
+        emsData->obsoleteData = RB04_EMS_OBSOLETE_TICKS;
+    portEXIT_CRITICAL(&emsDataMux);
+}
+
 uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *emsData)
 {
     if (data == NULL || len == 0 || emsData == NULL)
@@ -268,6 +284,10 @@ uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *
 
     uint8_t parsed = 0;
     RB04_Field fields[RB04_MAX_FIELDS];
+    // Parsed into a copy: this task is the only one that changes the readings
+    portENTER_CRITICAL(&emsDataMux);
+    RB04_EMSData next = *emsData;
+    portEXIT_CRITICAL(&emsDataMux);
 
     const char *p = buf;
     while ((p = strchr(p, '$')) != NULL)
@@ -281,9 +301,9 @@ uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *
             if (RB04_FieldsAreValid(fields, count, isEMS ? RB04_EMS_FIELD_COUNT : RB_EMS_VERTICAL_BARS_NUMBER * 2))
             {
                 if (isEMS)
-                    RB04_EMS_Apply(emsData, fields, count);
+                    RB04_EMS_Apply(&next, fields, count);
                 else
-                    RB04_CYL_Apply(emsData, fields, count);
+                    RB04_CYL_Apply(&next, fields, count);
                 parsed = 1;
             }
             p = end;
@@ -297,7 +317,10 @@ uint8_t RB04_NMEA_EMS_ParseData(const uint8_t *data, uint8_t len, RB04_EMSData *
         // Only an EMS sentence may mark the readings fresh. RB_Usb.c feeds
         // every console line to this parser, so a GPS sentence used to keep
         // dead engine data looking current.
-        emsData->obsoleteData = 0;
+        next.obsoleteData = 0;
+        portENTER_CRITICAL(&emsDataMux);
+        *emsData = next;
+        portEXIT_CRITICAL(&emsDataMux);
     }
     return parsed;
 }

@@ -44,6 +44,7 @@ idf_component_register(
                               "RB/Vendor.c"
                               "RB/madgwick.c"
                               "RB/RB02_AttitudeMath.c"
+                              "RB/RB02_AttitudeSnapshot.c"
                               ${RB_TRAFFIC_SRCS}
                               "RB/RB09_Slave.c"
                               "RB/RB02_NavCore.c"

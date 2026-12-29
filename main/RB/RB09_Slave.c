@@ -109,6 +109,11 @@ uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8
 #include <string.h>
 #include "esp_timer.h"
 #include "RB02_GUIHelpers.h"
+#include "freertos/FreeRTOS.h"
+
+// 1.7.5 #160 The USB task writes RB09_SlaveData and RB09_RemoteCompass, the driver
+// and display tasks read them. Held to copy the fields, never to parse or print.
+static portMUX_TYPE receivedMux = portMUX_INITIALIZER_UNLOCKED;
 
 #define RB09_RBATT_FIELDS 18
 #define RB09_RBATT_MAG_X 12
@@ -185,6 +190,7 @@ when at least one of its fields is valid, and dropped when none is.
 
 #ifdef RB_ENABLE_SLAVE_DEVICE
 #include "RB02_DriverFactory.h"
+#include "RB02_AttitudeSnapshot.h"
 
 #define RB09_RBAIR_FIELDS 7
 
@@ -351,9 +357,6 @@ static void store_compass(const float *values, uint32_t valid, RB09_RemoteCompas
         if (values[RB09_RBATT_COMPASS] == 0)
             present &= ~RB09_REMOTE_MAG_HEADING;
     }
-    compass->mag.x = (present & RB09_REMOTE_MAG_VECTOR) ? values[RB09_RBATT_MAG_X] : 0;
-    compass->mag.y = (present & RB09_REMOTE_MAG_VECTOR) ? values[RB09_RBATT_MAG_Y] : 0;
-    compass->mag.z = (present & RB09_REMOTE_MAG_VECTOR) ? values[RB09_RBATT_MAG_Z] : 0;
     // In range [-360, 360], so one turn either way brings it to [0, 360)
     float heading = 0;
     if (present & RB09_REMOTE_MAG_HEADING)
@@ -364,10 +367,16 @@ static void store_compass(const float *values, uint32_t valid, RB09_RemoteCompas
         if (heading >= 360)
             heading -= 360;
     }
-    compass->heading = heading;
-    compass->present = present;
-    // Last: the TRK screen reads it from another task, and goes by the tick
-    compass->tick = esp_timer_get_time();
+    RB09_RemoteCompass next = {.heading = heading, .present = present, .tick = esp_timer_get_time()};
+    if (present & RB09_REMOTE_MAG_VECTOR)
+    {
+        next.mag.x = values[RB09_RBATT_MAG_X];
+        next.mag.y = values[RB09_RBATT_MAG_Y];
+        next.mag.z = values[RB09_RBATT_MAG_Z];
+    }
+    portENTER_CRITICAL(&receivedMux);
+    *compass = next;
+    portEXIT_CRITICAL(&receivedMux);
 }
 
 /**
@@ -409,11 +418,14 @@ uint8_t RB09_Remote_ParseCompass(const uint8_t *data, uint16_t len, RB09_RemoteC
 
 uint8_t RB09_Remote_CompassHeading(const RB09_RemoteCompass *compass, int64_t now, float *heading)
 {
-    if ((compass->present & RB09_REMOTE_MAG_HEADING) == 0 ||
-        is_fresh(compass->tick, now, RB09_REMOTE_COMPASS_TIMEOUT_US) == 0)
+    portENTER_CRITICAL(&receivedMux);
+    RB09_RemoteCompass last = *compass;
+    portEXIT_CRITICAL(&receivedMux);
+    if ((last.present & RB09_REMOTE_MAG_HEADING) == 0 ||
+        is_fresh(last.tick, now, RB09_REMOTE_COMPASS_TIMEOUT_US) == 0)
         return 0;
     if (heading != NULL)
-        *heading = compass->heading;
+        *heading = last.heading;
     return 1;
 }
 
@@ -444,6 +456,8 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
             uint32_t valid = parse_sentence(p, RB09_RBATT_RANGE, RB09_RBATT_FIELDS, values);
             if (valid != 0)
             {
+                int64_t receivedTick = esp_timer_get_time();
+                portENTER_CRITICAL(&receivedMux);
                 slave->roll = values[0];
                 slave->pitch = values[1];
                 slave->yaw = values[2];
@@ -469,9 +483,10 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
                 // once, not after the timeout. The rest goes with it: the
                 // loop takes nothing from a stale attitude.
                 if (RB09_PRESENT(valid, 0) && RB09_PRESENT(valid, 1))
-                    slave->attitudeTick = esp_timer_get_time();
+                    slave->attitudeTick = receivedTick;
                 else
                     slave->attitudeTick = 0;
+                portEXIT_CRITICAL(&receivedMux);
                 parsed++;
             }
             else
@@ -485,6 +500,8 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
             uint32_t valid = parse_sentence(p, RB09_RBAIR_RANGE, RB09_RBAIR_FIELDS, values);
             if (valid != 0)
             {
+                int64_t receivedTick = esp_timer_get_time();
+                portENTER_CRITICAL(&receivedMux);
                 slave->pressureInHg = values[RB09_RBAIR_PRESSURE];
                 slave->qnhInHg = values[RB09_RBAIR_QNH];
                 slave->outsideTemperature = values[RB09_RBAIR_OAT];
@@ -494,7 +511,8 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
                 slave->windDirection = values[RB09_RBAIR_WIND_DIRECTION];
                 // A 0 that was sent and a 0 that was not: airPresent tells them apart
                 slave->airPresent = valid;
-                slave->airTick = esp_timer_get_time();
+                slave->airTick = receivedTick;
+                portEXIT_CRITICAL(&receivedMux);
                 parsed++;
             }
             else
@@ -514,28 +532,33 @@ uint8_t RB09_Slave_ParseData(const uint8_t *data, uint16_t len, RB09_SlaveData *
  */
 void RB09_Slave_Loop(RB02_Status *status)
 {
+    // The received fields come from this copy. slave-> is only for the loop's own:
+    // lastYaw, lastYawTick and qnhChanged
     RB09_SlaveData *slave = &status->slaveData;
+    portENTER_CRITICAL(&receivedMux);
+    RB09_SlaveData in = *slave;
+    portEXIT_CRITICAL(&receivedMux);
     int64_t now = esp_timer_get_time();
 
-    if (is_fresh(slave->attitudeTick, now, RB09_SLAVE_ATTITUDE_TIMEOUT_US))
+    if (is_fresh(in.attitudeTick, now, RB09_SLAVE_ATTITUDE_TIMEOUT_US))
     {
-        AttitudeRoll = slave->roll;
-        AttitudePitch = slave->pitch;
-        AttitudeYaw = slave->yaw;
+        AttitudeRoll = in.roll;
+        AttitudePitch = in.pitch;
+        AttitudeYaw = in.yaw;
         // Filtered and panel aligned by the master; they also stand in for the
         // raw readings, which the turn coordinator ball uses
-        AccelFiltered = slave->accel;
-        Accel = slave->accel;
-        GyroFiltered = slave->gyro;
-        Gyro = slave->gyro;
+        AccelFiltered = in.accel;
+        Accel = in.accel;
+        GyroFiltered = in.gyro;
+        Gyro = in.gyro;
         // The master's G-meter logic, on the master's acceleration
         getGFactor();
         // The master's own turn rate when it sends one. Otherwise as
         // getAttitude() in QMI8658.c and at the same loop rate, so the turn
         // rate is smoothed over the same time as on the master
-        if (slave->turnRatePresent)
+        if (in.turnRatePresent)
         {
-            AttitudeYawDegreePerSecond = slave->turnRate;
+            AttitudeYawDegreePerSecond = in.turnRate;
         }
         else if (slave->lastYawTick != 0 && now > slave->lastYawTick)
         {
@@ -545,6 +568,8 @@ void RB09_Slave_Loop(RB02_Status *status)
         }
         slave->lastYaw = AttitudeYaw;
         slave->lastYawTick = now;
+        // Before Operative_Attitude: a display that finds it set gets this attitude
+        RB02_Attitude_Publish((uint32_t)(in.attitudeTick / 1000), 1);
         Operative_Attitude = 1;
     }
     else
@@ -553,18 +578,19 @@ void RB09_Slave_Loop(RB02_Status *status)
         // restarts rather than differentiating across the gap.
         slave->lastYawTick = 0;
         Operative_Attitude = 0;
+        RB02_Attitude_Publish((uint32_t)(in.attitudeTick / 1000), 0);
     }
 
     // No altitude without both pressure and QNH
-    if (is_fresh(slave->airTick, now, RB09_SLAVE_AIR_TIMEOUT_US) == 0 ||
-        RB09_PRESENT(slave->airPresent, RB09_RBAIR_PRESSURE) == 0 ||
-        RB09_PRESENT(slave->airPresent, RB09_RBAIR_QNH) == 0)
+    if (is_fresh(in.airTick, now, RB09_SLAVE_AIR_TIMEOUT_US) == 0 ||
+        RB09_PRESENT(in.airPresent, RB09_RBAIR_PRESSURE) == 0 ||
+        RB09_PRESENT(in.airPresent, RB09_RBAIR_QNH) == 0)
     {
         Operative_BMP280 = 0;
         return;
     }
-    float qnh = slave->qnhInHg * 33.8639;
-    float pressure = slave->pressureInHg * 3386.39;
+    float qnh = in.qnhInHg * 33.8639;
+    float pressure = in.pressureInHg * 3386.39;
     // Same as Get_BMP280(): Altimeter is *100 feet, ISA pressure altitude, and
     // the same plausibility, checked before anything is converted to int.
     // 1.7.3 No 12,000 ft ceiling any more, which Get_BMP280() dropped in 1.1.6.
@@ -591,10 +617,10 @@ void RB09_Slave_Loop(RB02_Status *status)
     bmp280Pressure = pressure + 0.5f;
     Altimeter = AltimeterNew;
     // Variometer is 0.01 Feet/Second
-    Variometer = slave->variometerFeetMin * 100.0 / 60.0;
-    if (RB09_PRESENT(slave->airPresent, RB09_RBAIR_OAT))
+    Variometer = in.variometerFeetMin * 100.0 / 60.0;
+    if (RB09_PRESENT(in.airPresent, RB09_RBAIR_OAT))
     {
-        bmp280Temperature = slave->outsideTemperature * 100;
+        bmp280Temperature = in.outsideTemperature * 100;
     }
     Operative_BMP280 = 1;
 }
@@ -605,11 +631,16 @@ void RB09_Slave_Loop(RB02_Status *status)
  */
 uint8_t RB09_Slave_AirspeedKmh10(const RB09_SlaveData *slave, int *kmh10)
 {
-    if (RB09_PRESENT(slave->airPresent, RB09_RBAIR_IAS) == 0 ||
-        is_fresh(slave->airTick, esp_timer_get_time(), RB09_SLAVE_AIR_TIMEOUT_US) == 0)
+    portENTER_CRITICAL(&receivedMux);
+    float speed = slave->indicatedAirSpeedKmh;
+    uint8_t present = slave->airPresent;
+    int64_t tick = slave->airTick;
+    portEXIT_CRITICAL(&receivedMux);
+    if (RB09_PRESENT(present, RB09_RBAIR_IAS) == 0 ||
+        is_fresh(tick, esp_timer_get_time(), RB09_SLAVE_AIR_TIMEOUT_US) == 0)
         return 0;
     if (kmh10 != NULL)
-        *kmh10 = slave->indicatedAirSpeedKmh * 10;
+        *kmh10 = speed * 10;
     return 1;
 }
 #endif

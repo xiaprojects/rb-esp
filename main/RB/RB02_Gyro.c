@@ -30,6 +30,7 @@
 
 #include "RB02_GUIHelpers.h"
 #include "RB02_HeadingSource.h"
+#include "RB02_AttitudeSnapshot.h"
 #include "RB02_CompassStore.h"
 #ifdef RB_ENABLE_MAG
 #include "RB02_CompassService.h"
@@ -156,7 +157,6 @@ void RB02_Gyro_MoveNumber(lv_obj_t *item, int16_t degree, uint8_t distance)
   lv_img_set_angle(item, degree * 10.0);
 }
 
-extern float AttitudeYaw;
 extern uint8_t Operative_GPS;
 
 static void RB02_Gyro_Inputs(RB02_HeadingInputs *in)
@@ -180,7 +180,9 @@ static void RB02_Gyro_Inputs(RB02_HeadingInputs *in)
     in->gpsSpeedKmh = singletonConfig()->NMEA_DATA.speed;
     in->gpsTrack = singletonConfig()->NMEA_DATA.cog;
 #endif
-    in->gyroYaw = -AttitudeYaw;
+    RB02_AttitudeSnapshot att;
+    RB02_Attitude_Get(&att);
+    in->gyroYaw = -att.yaw;
 }
 
 bool RB02_Gyro_Tick(RB02_Gyro *gyroStatus)
