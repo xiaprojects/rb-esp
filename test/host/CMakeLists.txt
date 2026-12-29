@@ -98,13 +98,15 @@ rb_add_test(test_madgwick   "${RB_MAIN}/RB/madgwick.c")
 # Attitude: the pure math, and the QMI8658 driver on a fake sensor behind the
 # I2C functions, replaying windows of the 2026-12-12 flight
 rb_add_test(test_attitude "${RB_MAIN}/RB/RB02_AttitudeMath.c" "${RB_MAIN}/RB/madgwick.c"
+            "${RB_MAIN}/RB/RB02_AttitudeSnapshot.c"
             "${RB_MAIN}/QMI8658/QMI8658.c" sim/fake_qmi8658.c sim/fixture_lines.c)
 target_compile_definitions(test_attitude PRIVATE RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_attitude PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
 # The same suite on a board with the IMU mounted upside down (RB_IMU_ROTATED_180, the
 # ESP32-S3-Touch-LCD-3.5): the fake sensor is turned too, so nothing may change.
 add_executable(test_attitude_rotated test_attitude.c "${RB_MAIN}/RB/RB02_AttitudeMath.c" "${RB_MAIN}/RB/madgwick.c"
-               "${RB_MAIN}/QMI8658/QMI8658.c" sim/fake_qmi8658.c sim/fixture_lines.c)
+               "${RB_MAIN}/RB/RB02_AttitudeSnapshot.c"
+            "${RB_MAIN}/QMI8658/QMI8658.c" sim/fake_qmi8658.c sim/fixture_lines.c)
 target_link_libraries(test_attitude_rotated PRIVATE unity host_stubs rb_host_flags m)
 target_compile_definitions(test_attitude_rotated PRIVATE RB_IMU_ROTATED_180=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_attitude_rotated PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
@@ -154,7 +156,7 @@ target_include_directories(test_bmp280 PRIVATE "${RB_MAIN}/BMP280" "${RB_MAIN}/I
 
 # RB-09 remote display: $RBATT / $RBAIR -> RB09_SlaveData -> the instrument
 # variables. RB_ENABLE_SLAVE_DEVICE is forced, so it builds on every BuildMachine.h.
-rb_add_test(test_slave "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c" sim/fixture_lines.c)
+rb_add_test(test_slave "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/RB/RB02_AttitudeSnapshot.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c" sim/fixture_lines.c)
 target_compile_definitions(test_slave PRIVATE RB_ENABLE_SLAVE_DEVICE=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_slave PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
 

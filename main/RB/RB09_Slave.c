@@ -185,6 +185,7 @@ when at least one of its fields is valid, and dropped when none is.
 
 #ifdef RB_ENABLE_SLAVE_DEVICE
 #include "RB02_DriverFactory.h"
+#include "RB02_AttitudeSnapshot.h"
 
 #define RB09_RBAIR_FIELDS 7
 
@@ -545,6 +546,8 @@ void RB09_Slave_Loop(RB02_Status *status)
         }
         slave->lastYaw = AttitudeYaw;
         slave->lastYawTick = now;
+        // Before Operative_Attitude: a display that finds it set gets this attitude
+        RB02_Attitude_Publish((uint32_t)(slave->attitudeTick / 1000), 1);
         Operative_Attitude = 1;
     }
     else
@@ -553,6 +556,7 @@ void RB09_Slave_Loop(RB02_Status *status)
         // restarts rather than differentiating across the gap.
         slave->lastYawTick = 0;
         Operative_Attitude = 0;
+        RB02_Attitude_Publish((uint32_t)(slave->attitudeTick / 1000), 0);
     }
 
     // No altitude without both pressure and QNH

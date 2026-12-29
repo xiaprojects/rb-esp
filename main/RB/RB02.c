@@ -75,6 +75,7 @@ void DidYouJoinedDiscord()
 #endif
 #include "RB02_GUIHelpers.h"
 #include "RB02_DriverFactory.h"
+#include "RB02_AttitudeSnapshot.h"
 #include "RB02_Screen.h"
 
 // Images pre-loaded
@@ -1833,7 +1834,9 @@ void nvsStoreDefaultScreenOrDemo()
 #ifdef RB_ENABLE_ATT
 void update_Attitude_lvgl_tick(lv_timer_t *t)
 {
-  float moveY = 4.0 * AttitudePitch;
+  RB02_AttitudeSnapshot att;
+  RB02_Attitude_Get(&att);
+  float moveY = 4.0 * att.pitch;
   if (moveY > 120)
     moveY = 120;
   else
@@ -1844,12 +1847,12 @@ void update_Attitude_lvgl_tick(lv_timer_t *t)
     }
   }
 
-  if (moveY == lastAttitudePitch && lastAttitudeRoll == -AttitudeRoll)
+  if (moveY == lastAttitudePitch && lastAttitudeRoll == -att.roll)
   {
     return;
   }
   lastAttitudePitch = moveY;
-  lastAttitudeRoll = -AttitudeRoll;
+  lastAttitudeRoll = -att.roll;
   // 1.1.1 Rotation of Aircraft symbol
   lv_img_set_angle(Screen_Attitude_Pitch, lastAttitudeRoll * 10.0);
   lv_obj_set_pos(Screen_Attitude_Pitch, 0, -lastAttitudePitch + att_aircraft.header.h / 2);
@@ -1897,9 +1900,11 @@ void rotate_AttitudeGearByDegree(int lastAttitudeRoll)
 #ifdef RB_ENABLE_TRN
 void update_TurnSlip_lvgl_tick(lv_timer_t *t)
 {
+  RB02_AttitudeSnapshot att;
+  RB02_Attitude_Get(&att);
 
-  float fay = AccelFiltered.y;
-  float ydpg = AttitudeYawDegreePerSecond;
+  float fay = att.accel.y;
+  float ydpg = att.turnRate;
 
   if (fay < -1.1)
     fay = -1.1;
@@ -1935,8 +1940,10 @@ void update_TurnSlip_lvgl_tick(lv_timer_t *t)
 
 void update_TurnSlip2_lvgl_tick(lv_timer_t *t)
 {
-  int16_t BallAngle = 1800 - (Accel.x * 1800);
-  if (Accel.y < 0)
+  RB02_AttitudeSnapshot att;
+  RB02_Attitude_Get(&att);
+  int16_t BallAngle = 1800 - (att.accelRaw.x * 1800);
+  if (att.accelRaw.y < 0)
     BallAngle = BallAngle * -1;
   lv_img_set_angle(Ball, BallAngle / 2);
 }
@@ -2146,8 +2153,10 @@ static void rb_update_attitude_inop()
 
 void rb_check_attitude_inop()
 {
+  RB02_AttitudeSnapshot att;
+  RB02_Attitude_Get(&att);
   attitudeGyroAnswers = 1;
-  if (GyroFiltered.x == 0 || GyroFiltered.y == 0 || GyroFiltered.z == 0)
+  if (att.gyroFiltered.x == 0 || att.gyroFiltered.y == 0 || att.gyroFiltered.z == 0)
   {
     attitudeGyroAnswers = 0;
   }
@@ -2970,27 +2979,29 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     }
     // Six values and their labels: the former 46 bytes overflowed with a few negative or two digit values
     char buf[96];
+    RB02_AttitudeSnapshot att;
+    RB02_Attitude_Get(&att);
     snprintf(buf, sizeof(buf), "AX:%2.1f AY:%2.1f AZ:%2.1f GX:%2.1f GY:%2.1f GZ:%2.1f",
-            Accel.x,
-            Accel.y,
-            Accel.z,
-            Gyro.x,
-            Gyro.y,
-            Gyro.z);
+            att.accelRaw.x,
+            att.accelRaw.y,
+            att.accelRaw.z,
+            att.gyroRaw.x,
+            att.gyroRaw.y,
+            att.gyroRaw.z);
     lv_label_set_text(SettingStatus0, buf);
     snprintf(buf, sizeof(buf), "FX:%2.1f FY:%2.1f FZ:%2.1f RX:%2.1f RY:%2.1f RZ:%2.1f",
-            AccelFiltered.x,
-            AccelFiltered.y,
-            AccelFiltered.z,
-            GyroFiltered.x + GyroBias.x,
-            GyroFiltered.y + GyroBias.y,
-            GyroFiltered.z + GyroBias.z);
+            att.accel.x,
+            att.accel.y,
+            att.accel.z,
+            att.gyro.x,
+            att.gyro.y,
+            att.gyro.z);
     lv_label_set_text(SettingStatus1, buf);
 
     snprintf(buf, sizeof(buf), "R:%2.1f P:%2.1f T:%2.1f",
-            AttitudeRoll,
-            AttitudePitch,
-            AttitudeYaw);
+            att.roll,
+            att.pitch,
+            att.yaw);
     lv_label_set_text(singletonConfig()->ui.SettingStatus2, buf);
     lv_label_set_text(singletonConfig()->ui.panelMountAlignmentLabelHelper, buf);
 
@@ -2998,9 +3009,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
             singletonConfig()->GyroHardwareCalibration.x,
             singletonConfig()->GyroHardwareCalibration.y,
             singletonConfig()->GyroHardwareCalibration.z,
-            GyroBias.x,
-            GyroBias.y,
-            GyroBias.z);
+            att.gyroBias.x,
+            att.gyroBias.y,
+            att.gyroBias.z);
     lv_label_set_text(SettingStatus5, buf);
 
     snprintf(buf, sizeof(buf), "%.1f°C %.2fhPa",
@@ -3066,17 +3077,19 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     char buf[180];
     if (nmeaOutputSend & RB09_MASTER_SEND_RBATT)
     {
+        RB02_AttitudeSnapshot sample;
+        RB02_Attitude_Get(&sample);
         RB09_MasterAttitude att = {
-            .roll = AttitudeRoll,
-            .pitch = AttitudePitch,
-            .yaw = AttitudeYaw,
-            .accel = {AccelFiltered.x, AccelFiltered.y, AccelFiltered.z},
+            .roll = sample.roll,
+            .pitch = sample.pitch,
+            .yaw = sample.yaw,
+            .accel = {sample.accel.x, sample.accel.y, sample.accel.z},
             // 1.7.4 Bias corrected, as they were while the bias was
             // also written into the sensor's hardware offset
-            .gyro = {GyroFiltered.x + GyroBias.x, GyroFiltered.y + GyroBias.y, GyroFiltered.z + GyroBias.z},
+            .gyro = {sample.gyro.x, sample.gyro.y, sample.gyro.z},
             .gpsAccel = {GPSAccelerationForAttitudeCompensation, GPSLateralYAcceleration},
-            .beta = AttitudeBalanceAlphaAerobatics,
-            .turnRate = AttitudeYawDegreePerSecond,
+            .beta = sample.beta,
+            .turnRate = sample.turnRate,
         };
 #ifdef RB_ENABLE_MAG
         // 1.7.4 This unit's own magnetometer, only while calibrated and valid
@@ -6105,25 +6118,27 @@ void update_Clock_lvgl_tick(lv_timer_t *t)
 #ifdef VIBRATION_TEST
 void update_Vibration_lvgl_tick(lv_timer_t *t)
 {
+  RB02_AttitudeSnapshot att;
+  RB02_Attitude_Get(&att);
   char buf[100];
   lv_obj_set_pos(Screen_Vibration_GPSAccel_Ball, -220 * GPSLateralYAcceleration / GMeterScale, 220 * GPSAccelerationForAttitudeCompensation / GMeterScale);
-  lv_obj_set_pos(Screen_Vibration_Accel_Ball, -220 * AccelFiltered.y / GMeterScale, 220 * AccelFiltered.x / GMeterScale);
-  lv_obj_set_pos(Screen_GMeter_BallGyro, 220 * (GyroFiltered.z + GyroBias.z) / GMeterScaleGyro, 220 * (GyroFiltered.y + GyroBias.y) / GMeterScaleGyro);
-  lv_obj_set_pos(Screen_Vibration_Yaw_Ball, -220 * (GyroFiltered.x + GyroBias.x) / GMeterScaleGyro, 220 * AccelFiltered.z / GMeterScale);
-  snprintf(buf, sizeof(buf), "%2.0f %2.0f %2.0f", (GyroFiltered.x + GyroBias.x), (GyroFiltered.y + GyroBias.y), (GyroFiltered.z + GyroBias.z));
+  lv_obj_set_pos(Screen_Vibration_Accel_Ball, -220 * att.accel.y / GMeterScale, 220 * att.accel.x / GMeterScale);
+  lv_obj_set_pos(Screen_GMeter_BallGyro, 220 * att.gyro.z / GMeterScaleGyro, 220 * att.gyro.y / GMeterScaleGyro);
+  lv_obj_set_pos(Screen_Vibration_Yaw_Ball, -220 * att.gyro.x / GMeterScaleGyro, 220 * att.accel.z / GMeterScale);
+  snprintf(buf, sizeof(buf), "%2.0f %2.0f %2.0f", att.gyro.x, att.gyro.y, att.gyro.z);
   lv_label_set_text(GMeterLabelGyro, buf);
 
-  if (GMeterScaleGyro < GyroFiltered.y)
-    GMeterScaleGyro = (GyroFiltered.y + GyroBias.y);
-  if (GMeterScaleGyro < GyroFiltered.x)
-    GMeterScaleGyro = (GyroFiltered.x + GyroBias.x);
-  if (GMeterScaleGyro < GyroFiltered.z)
-    GMeterScaleGyro = (GyroFiltered.z + GyroBias.z);
+  if (GMeterScaleGyro < att.gyroFiltered.y)
+    GMeterScaleGyro = att.gyro.y;
+  if (GMeterScaleGyro < att.gyroFiltered.x)
+    GMeterScaleGyro = att.gyro.x;
+  if (GMeterScaleGyro < att.gyroFiltered.z)
+    GMeterScaleGyro = att.gyro.z;
 
-  snprintf(buf, sizeof(buf), "%.1f %.1f %.1f", AccelFiltered.x, AccelFiltered.y, AccelFiltered.z);
+  snprintf(buf, sizeof(buf), "%.1f %.1f %.1f", att.accel.x, att.accel.y, att.accel.z);
   lv_label_set_text(Screen_Vibration_Accel_Label, buf);
 
-  snprintf(buf, sizeof(buf), "%.0f %.0f %.0f", AttitudeRoll, AttitudePitch, AttitudeYaw);
+  snprintf(buf, sizeof(buf), "%.0f %.0f %.0f", att.roll, att.pitch, att.yaw);
   lv_label_set_text(Screen_Vibration_IMU_Label, buf);
 
   snprintf(buf, sizeof(buf), "%.1f %.1f %.0f", GPSAccelerationForAttitudeCompensation, GPSLateralYAcceleration, FusionAHRSDeltaTrackFromGPS);
@@ -6133,9 +6148,11 @@ void update_Vibration_lvgl_tick(lv_timer_t *t)
 
 void update_GMeter_lvgl_tick(lv_timer_t *t)
 {
-  lv_obj_set_pos(Screen_GMeter_Ball, -180 * AccelFiltered.y / GMeterScale, 180 * AccelFiltered.x / GMeterScale);
+  RB02_AttitudeSnapshot att;
+  RB02_Attitude_Get(&att);
+  lv_obj_set_pos(Screen_GMeter_Ball, -180 * att.accel.y / GMeterScale, 180 * att.accel.x / GMeterScale);
   char buf[100]; // +99.9 -99.9
-  snprintf(buf, sizeof(buf), "%.1f", GFactor);
+  snprintf(buf, sizeof(buf), "%.1f", att.gFactor);
   lv_label_set_text(GMeterLabel, buf);
 
   /*

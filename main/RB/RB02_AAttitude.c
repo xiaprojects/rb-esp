@@ -30,6 +30,7 @@
 
 #ifdef RB_ENABLE_AAT
 #include "RB02_GUIHelpers.h"
+#include "RB02_AttitudeSnapshot.h"
 #include "RB02_Screen.h"
 #include <stdio.h>
 #include <math.h>
@@ -44,7 +45,6 @@
 
 RB02_AdvancedAttitude_Status advancedAttitude_Status;
 
-extern float GFactor;
 extern uint8_t isKmh;
 extern uint16_t degreeStart;
 extern uint16_t degreeEnd;
@@ -54,10 +54,6 @@ extern uint16_t speedWhite;
 extern uint16_t speedGreen;
 extern uint16_t speedYellow;
 extern uint16_t speedRed;
-extern float AttitudeYawDegreePerSecond;
-extern IMUdata AccelFiltered;
-extern float AttitudePitch;
-extern float AttitudeRoll;
 
 #define RB_AAT_START_LEFT_ARC 225
 #define RB_AAT_START_RIGHT_ARC 135
@@ -477,25 +473,27 @@ void RB02_AdvancedAttitude_Tick(RB02_AdvancedAttitude_Status *aaStatus, gps_t *g
         }
     }
 
-    if (aaStatus->GFactor != (int8_t)(GFactor * 10))
+    RB02_AttitudeSnapshot att;
+    RB02_Attitude_Get(&att);
+    if (aaStatus->GFactor != (int8_t)(att.gFactor * 10))
     {
-        aaStatus->GFactor = GFactor * 10;
-        snprintf(buf, sizeof(buf), "%.1fG", GFactor);
+        aaStatus->GFactor = att.gFactor * 10;
+        snprintf(buf, sizeof(buf), "%.1fG", att.gFactor);
         lv_label_set_text(aaStatus->lv_gmeter, buf);
     }
 
-    if (aaStatus->AttitudeYawDegreePerSecond != AttitudeYawDegreePerSecond)
+    if (aaStatus->AttitudeYawDegreePerSecond != att.turnRate)
     {
-        aaStatus->AttitudeYawDegreePerSecond = AttitudeYawDegreePerSecond;
-        if (AttitudeYawDegreePerSecond > 1)
+        aaStatus->AttitudeYawDegreePerSecond = att.turnRate;
+        if (att.turnRate > 1)
         {
-            snprintf(buf, sizeof(buf), "%.0f°", AttitudeYawDegreePerSecond);
+            snprintf(buf, sizeof(buf), "%.0f°", att.turnRate);
         }
         else
         {
-            if (AttitudeYawDegreePerSecond < -1)
+            if (att.turnRate < -1)
             {
-                snprintf(buf, sizeof(buf), "%.0f°", -AttitudeYawDegreePerSecond);
+                snprintf(buf, sizeof(buf), "%.0f°", -att.turnRate);
             }
             else
             {
@@ -503,15 +501,15 @@ void RB02_AdvancedAttitude_Tick(RB02_AdvancedAttitude_Status *aaStatus, gps_t *g
             }
         }
 
-        if (AttitudeYawDegreePerSecond > 0)
+        if (att.turnRate > 0)
         {
-            lv_obj_set_size(aaStatus->lv_gyro_pink, (AttitudeYawDegreePerSecond * 10), 16);
+            lv_obj_set_size(aaStatus->lv_gyro_pink, (att.turnRate * 10), 16);
         }
         else
         {
-            lv_obj_set_size(aaStatus->lv_gyro_pink, (-AttitudeYawDegreePerSecond * 10), 16);
+            lv_obj_set_size(aaStatus->lv_gyro_pink, (-att.turnRate * 10), 16);
         }
-        lv_obj_align(aaStatus->lv_gyro_pink, LV_ALIGN_CENTER, -(AttitudeYawDegreePerSecond * 10 / 2), 165);
+        lv_obj_align(aaStatus->lv_gyro_pink, LV_ALIGN_CENTER, -(att.turnRate * 10 / 2), 165);
         lv_label_set_text(aaStatus->lv_gyro, buf);
     }
 
@@ -534,19 +532,19 @@ void RB02_AdvancedAttitude_Tick(RB02_AdvancedAttitude_Status *aaStatus, gps_t *g
         lv_label_set_text(aaStatus->lv_track, buf);
     }
 
-    if (aaStatus->AttitudePitch != (int16_t)AttitudePitch || aaStatus->AttitudeRoll != (int16_t)AttitudeRoll)
+    if (aaStatus->AttitudePitch != (int16_t)att.pitch || aaStatus->AttitudeRoll != (int16_t)att.roll)
     {
-        aaStatus->AttitudePitch = AttitudePitch;
-        aaStatus->AttitudeRoll = AttitudeRoll;
-        RB02_AdvancedAttitude_SkyMatrixAlign(aaStatus, AttitudePitch, AttitudeRoll);
-        // RB02_AdvancedAttitude_RollPitchAlign(aaStatus, AttitudePitch, AttitudeRoll);
-        RB02_AdvancedAttitude_LinesAlign(aaStatus, AttitudePitch, AttitudeRoll);
+        aaStatus->AttitudePitch = att.pitch;
+        aaStatus->AttitudeRoll = att.roll;
+        RB02_AdvancedAttitude_SkyMatrixAlign(aaStatus, att.pitch, att.roll);
+        // RB02_AdvancedAttitude_RollPitchAlign(aaStatus, att.pitch, att.roll);
+        RB02_AdvancedAttitude_LinesAlign(aaStatus, att.pitch, att.roll);
     }
 
-    if (aaStatus->BallFactor != AccelFiltered.y * 10)
+    if (aaStatus->BallFactor != att.accel.y * 10)
     {
-        aaStatus->BallFactor = AccelFiltered.y * 10;
-        RB02_AdvancedAttitude_MoveBall(aaStatus->lv_ball, 180 + AccelFiltered.y * 45);
+        aaStatus->BallFactor = att.accel.y * 10;
+        RB02_AdvancedAttitude_MoveBall(aaStatus->lv_ball, 180 + att.accel.y * 45);
     }
 }
 
