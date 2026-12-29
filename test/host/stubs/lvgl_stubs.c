@@ -2,6 +2,7 @@
  * Recording LVGL fake — see include/lvgl.h and host_stubs.h.
  */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include "host_stubs.h"
@@ -49,11 +50,18 @@ void lv_obj_add_flag(lv_obj_t *o, lv_obj_flag_t f)   { if (o) o->flags |= f; }
 void lv_obj_clear_flag(lv_obj_t *o, lv_obj_flag_t f) { if (o) o->flags &= ~f; }
 bool lv_obj_has_flag(const lv_obj_t *o, lv_obj_flag_t f) { return o && (o->flags & f) == f; }
 
-void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void)o; (void)c; (void)s; }
+void lv_obj_set_style_bg_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void)s; if (o) o->bg = c; }
+void lv_obj_set_style_border_width(lv_obj_t *o, lv_coord_t w, lv_style_selector_t s) { (void)o; (void)w; (void)s; }
 void lv_obj_set_style_radius(lv_obj_t *o, lv_coord_t r, lv_style_selector_t s) { (void)o; (void)r; (void)s; }
 void lv_obj_set_style_text_font(lv_obj_t *o, const lv_font_t *f, lv_style_selector_t s) { (void)o; (void)f; (void)s; }
 void lv_obj_set_style_text_align(lv_obj_t *o, lv_text_align_t a, lv_style_selector_t s) { (void)o; (void)a; (void)s; }
 void lv_obj_set_style_text_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void)o; (void)c; (void)s; }
+
+lv_obj_t *lv_switch_create(lv_obj_t *parent) { return alloc_obj(parent); }
+void lv_obj_add_state(lv_obj_t *o, uint32_t state) { if (o) o->state |= state; }
+uint32_t lv_obj_get_state(const lv_obj_t *o) { return o ? o->state : 0; }
+void lv_obj_add_event_cb(lv_obj_t *o, lv_event_cb_t cb, lv_event_code_t f, void *u) { (void)o; (void)cb; (void)f; (void)u; }
+void *lv_event_get_user_data(lv_event_t *e) { (void)e; return NULL; }
 
 void lv_img_set_src(lv_obj_t *o, const void *src) { if (o) o->src = src; }
 void lv_img_set_angle(lv_obj_t *o, int16_t angle) { if (o) o->angle = angle; }
@@ -69,6 +77,13 @@ void lv_label_set_text(lv_obj_t *o, const char *text)
 }
 void lv_label_set_long_mode(lv_obj_t *o, lv_label_long_mode_t m) { (void)o; (void)m; }
 
+void *lv_mem_alloc(size_t size) { return malloc(size); }
+void lv_memset_00(void *dst, size_t len) { memset(dst, 0, len); }
+lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b)
+{
+    lv_color_t c = { (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3) };
+    return c;
+}
 lv_color_t lv_color_white(void) { lv_color_t c = { 0xFFFF }; return c; }
 lv_coord_t lv_disp_get_hor_res(lv_disp_t *d) { (void)d; return s_hor_res; }
 lv_coord_t lv_disp_get_ver_res(lv_disp_t *d) { (void)d; return s_ver_res; }

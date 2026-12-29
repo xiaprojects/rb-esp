@@ -113,7 +113,7 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 16 suites (17 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 17 suites (18 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the
@@ -238,7 +238,7 @@ reference, and do not copy from it.
 | `RB02_Console.c`, `RB02_RBDia.c/.h` | console screen (`RB_ENABLE_CONSOLE`): the device's log and the nodes' `$RBDIA` in one list. `RB02_Console_AppendLog()` only stores, so any task may call it; `RB02_RBDia.c` is the parser and store (`test_rbdia`) |
 | `RB02_NavCore.c/.h` | RB02-NavCore board: SC16IS76x UART/GPIO expander, EC11 encoder state machine |
 | `RB04_EMS.c`, `RB04_NMEA_Parser.c` | engine monitoring, `$RBEMS`/`$RBCYL` parser |
-| `RB_Cmd.c/.h`, `RB04_EmsBand.c/.h` | RBP-008: the `$RBCMD` parser and the limits of the engine colours. Pure, in every build; nothing calls them yet |
+| `RB_Cmd.c/.h`, `RB04_EmsBand.c/.h` | RBP-008: the `$RBCMD` parser and the limits of the engine colours. Pure, in every build. The engine bars use the colours; nothing calls the parser or `RB04_EMS_SetScale()` yet |
 | `RB05_FlarmParser.c/.h` | `$PFLAA`/`$PFLAU` parser, traffic store, stream reassembly |
 | `RB05_Traffic.c`, `RB05_Radar.c` | traffic list and radar screens |
 | `RB09_Slave.c/.h` | RB-09 remote display: `$RBATT`/`$RBAIR` from USB in place of the local IMU and barometer; `RB09_Slave_FormatAir()`, the master's `$RBAIR`, is in every build. `RB09_Remote_ParseCompass()` reads the master's compass (`$RBATT` 13-16) on every `RB_ENABLE_REMOTE_MAG` build (RB-09, and TRK + USB NMEA): the TRK screen's MAG when no local chip answers |

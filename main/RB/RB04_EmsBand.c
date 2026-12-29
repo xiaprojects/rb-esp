@@ -45,6 +45,24 @@ bool RB04_EmsScale_Valid(RB04_EmsBarKind kind, const RB04_EmsScale *scale)
            scale->red <= scale->top;
 }
 
+RB04_EmsBand RB04_EmsScale_Band(const RB04_EmsScale *scale, int16_t celsius)
+{
+    if (celsius > scale->red)
+        return RB04_BAND_RED;
+    if (celsius > scale->yellow)
+        return RB04_BAND_YELLOW;
+    if (celsius <= scale->green && scale->green > scale->bottom)
+        return RB04_BAND_WHITE;
+    return RB04_BAND_GREEN;
+}
+
+void RB04_EmsScale_Default(RB04_EmsBarKind kind, RB04_EmsScale *scale)
+{
+    static const RB04_EmsScale CHT = {.bottom = 38, .top = 204, .green = 38, .yellow = 165, .red = 183};
+    static const RB04_EmsScale EGT = {.bottom = 399, .top = 788, .green = 399, .yellow = 732, .red = 788};
+    *scale = kind == RB04_EMS_EGT ? EGT : CHT;
+}
+
 bool RB04_EmsLimits_Valid(RB04_EmsGauge gauge, const RB04_EmsLimits *limits)
 {
     if (limits == NULL || (unsigned)gauge >= RB04_GAUGES)

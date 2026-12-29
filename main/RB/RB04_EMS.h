@@ -29,8 +29,12 @@
 #include "RB02.h"
 #ifdef RB_ENABLE_EMS
 #include "lvgl.h"
+#include "RB04_EmsBand.h"
 lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status);
 void RB04_EMS_Tick(RB02_Status *status,RB04_EMSData *emsStatus);
+/* RB04_EMS_Setup.c. Restore gives the default when nothing valid is stored */
+bool nvsStoreEmsScale(RB04_EmsBarKind kind, const RB04_EmsScale *scale);
+void nvsRestoreEmsScale(RB04_EmsBarKind kind, RB04_EmsScale *scale);
 void RB04_EMS_Touch_N(void *status);
 void RB04_EMS_Touch_S(void *status);
 void RB04_EMS_Touch_W(void *status);

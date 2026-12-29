@@ -185,6 +185,11 @@ target_link_libraries(test_snapshot PRIVATE Threads::Threads)
 rb_add_test(test_cmd "${RB_MAIN}/RB/RB_Cmd.c" "${RB_MAIN}/RB/RB04_EmsBand.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c")
 rb_add_test(test_ems_band "${RB_MAIN}/RB/RB04_EmsBand.c")
 
+# The RB-04 engine screen and its stored scales, drawn on the LVGL fake. The suite
+# includes RB04_EMS.c and RB04_EMS_Setup.c, to look at the bars. The flag is forced.
+rb_add_test(test_ems_screen "${RB_MAIN}/RB/RB04_EmsBand.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c")
+target_compile_definitions(test_ems_screen PRIVATE RB_ENABLE_EMS=1)
+
 # The console's $RBDIA parser and store, without the screen. The flag is forced, so it
 # builds on every BuildMachine.h.
 rb_add_test(test_rbdia "${RB_MAIN}/RB/RB02_RBDia.c")

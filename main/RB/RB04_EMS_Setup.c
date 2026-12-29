@@ -1,4 +1,5 @@
 #ifdef RB_ENABLE_EMS
+#include "RB04_EMS.h"
 
 void nvsStoreEMS(uint8_t isFarenheit)
 {
@@ -15,6 +16,41 @@ void nvsStoreEMS(uint8_t isFarenheit)
     err = nvs_set_u8(my_handle, "isFarenheit", isFarenheit);
     nvs_close(my_handle);
   }
+}
+
+static const char *nvsKeyEmsScale(RB04_EmsBarKind kind)
+{
+  return kind == RB04_EMS_EGT ? "emsScaleEGT" : "emsScaleCHT";
+}
+
+bool nvsStoreEmsScale(RB04_EmsBarKind kind, const RB04_EmsScale *scale)
+{
+  nvs_handle_t my_handle;
+  esp_err_t err = nvs_open("storage", NVS_READWRITE, &my_handle);
+  if (err == ESP_OK)
+  {
+    err = nvs_set_blob(my_handle, nvsKeyEmsScale(kind), scale, sizeof(*scale));
+    if (err == ESP_OK)
+      err = nvs_commit(my_handle);
+    nvs_close(my_handle);
+  }
+  if (err != ESP_OK)
+    printf("Error (%s) storing the engine scale!\n", esp_err_to_name(err));
+  return err == ESP_OK;
+}
+
+void nvsRestoreEmsScale(RB04_EmsBarKind kind, RB04_EmsScale *scale)
+{
+  nvs_handle_t my_handle;
+  RB04_EmsScale stored;
+  size_t length = sizeof(stored);
+  RB04_EmsScale_Default(kind, scale);
+  if (nvs_open("storage", NVS_READONLY, &my_handle) != ESP_OK)
+    return;
+  if (nvs_get_blob(my_handle, nvsKeyEmsScale(kind), &stored, &length) == ESP_OK && length == sizeof(stored) &&
+      RB04_EmsScale_Valid(kind, &stored))
+    *scale = stored;
+  nvs_close(my_handle);
 }
 
 static void RB04_Setup_Changed_Farenheit(lv_event_t *e)
