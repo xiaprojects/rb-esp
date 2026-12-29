@@ -16,7 +16,7 @@ Supported chips, detected automatically at power-on by their chip ID:
 | Chip | I2C address | Notes |
 |---|---|---|
 | MEMSIC **MMC5883MA** | 0x30 | First choice. SET/RESET coils cancel offset and temperature drift. |
-| QST **QMC5883P** (newer GY-271 and GY-85 boards) | 0x2C | The chip flown on RB-01 (I-RVDX): ±3-4° once calibrated in flight. |
+| QST **QMC5883P** (newer GY-271 and GY-85 boards) | 0x2C | The chip flown on RB-01 (the test aircraft): ±3-4° once calibrated in flight. |
 | QST **QMC5883L** (most GY-271 and GY-85 clones) | 0x0D | Often sold as "HMC5883L". |
 | Honeywell **HMC5883L** (original GY-271 and GY-85) | 0x1E | Out of production. Older boards only. |
 | AKM **AK8963** inside an InvenSense **MPU-9250 / MPU-9255** (GY-91, GY-9250) | 0x0C, behind the MPU at 0x68/0x69 | The RB-02 switches the MPU to bypass to reach it, and turns the MPU's own accelerometer and gyro off. |
@@ -111,14 +111,14 @@ a compass to fly with; the in-flight calibration then confirms or replaces it.
 
 The magnetometer reads the earth's field plus the aircraft's own fields from steel parts,
 magnets and currents. Calibration measures and removes the aircraft's part. RB-01 taught
-three lessons on I-RVDX, and the RB-02 procedure follows them:
+three lessons on the test aircraft, and the RB-02 procedure follows them:
 
 1. **Recording the minimum and maximum of each axis does not work in flight.** Normal turns
    never reach the extremes at a 59° dip, so the centres came out 50-70 mG wrong and the
    heading 23-35° wrong. The RB-02 fits an ellipsoid to all the readings instead (least
    squares, an offset and a scale per axis).
 2. **A calibration on the ground does not work.** A field present only when parked, about
-   20 µT toward the right wing on I-RVDX, put a ground calibration 24 ± 11° off in flight.
+   20 µT toward the right wing on the test aircraft, put a ground calibration 24 ± 11° off in flight.
    The RB-02 refuses calibration readings below 55 km/h GPS ground speed.
 3. **The least-squares fit on in-flight readings works:** within ±3-5° on every heading.
 
@@ -281,7 +281,7 @@ must not move by more than a degree or two between engine off and on, and with e
 electrical load switched on (alternator, strobes, landing light, radio transmitting).
 
 **7. Check in flight** against the GPS track, on reciprocal legs in calm air. Lesson 2 above
-still applies: on I-RVDX a field present only when parked put a ground calibration
+still applies: on the test aircraft a field present only when parked put a ground calibration
 24 ± 11° off. Where that happens, replace it with the in-flight CALIBRATE.
 
 How it works: at a constant attitude the field traces a circle around the true vertical,

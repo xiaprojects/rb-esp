@@ -17,7 +17,7 @@
  *
  * mag_qmc5883p.c
  * QST QMC5883P at 0x2C (the newer GY-271 boards). The only magnetometer flown
- * on RB so far (RB-01, I-RVDX). Register sequence from roastbeef
+ * on RB so far (RB-01, the test aircraft). Register sequence from roastbeef
  * sensors/mag_qmc5883.go and sensors/gy85.go: 50 Hz continuous, OSR 8/8,
  * 8 G range.
  */
