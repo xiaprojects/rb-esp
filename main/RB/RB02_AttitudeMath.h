@@ -67,6 +67,20 @@ void RB02_Att_GpsCompensation(const float q[4], float alongTrack, float rightOfT
 float RB02_Att_AlphaForLoad(float gLoad, float alphaBase);
 
 /*
+ * 1.7.5 #158 The IMU can stop in flight. The attitude is INOP when the last valid
+ * sample is older than MAX_AGE: 1 s less one display tick (100 ms).
+ * After a gap longer than MAX_GAP the turn in between is unknown: the attitude
+ * must agree with gravity within SETTLE_DEG for SETTLE_S before it is shown
+ * again (as rb-remote-sensor, rs_ahrs.h).
+ */
+#define RB02_ATT_MAX_AGE_MS 900
+#define RB02_ATT_MAX_GAP_MS 500
+#define RB02_ATT_SETTLE_S 3.0f
+#define RB02_ATT_SETTLE_DEG 5.0f
+/* 1 when the up axis of q is within SETTLE_DEG of the accelerometer accel[3], body frame above, in g */
+uint8_t RB02_Att_AgreesWithGravity(const float q[4], const float accel[3]);
+
+/*
  * Gyro bias calibration: the mean of a window of samples, accepted only if the
  * aircraft was not rotating. With the engine running the gyro noise is about
  * 0.1 deg/s; a taxi turn is several deg/s.

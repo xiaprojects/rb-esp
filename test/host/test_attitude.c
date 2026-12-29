@@ -518,7 +518,7 @@ void test_driver_calibration_does_not_write_the_sensor_offset(void)
      * (CTRL9 0x0A), so it was subtracted twice */
     QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_BOOT_WINDOWS);
     for (int i = 0; i < 200; i++)
-        driver_step(1, 0, 0, 0.3f, 0, 0, 40);
+        driver_step(1, noise(0.002f), 0, 0.3f, 0, 0, 40);
     TEST_ASSERT_FALSE(QMI8658_GyroCalibrationActive());
     TEST_ASSERT_EQUAL(0, fake_qmi8658_ctrl9_count(0x0A));
 }
@@ -530,7 +530,7 @@ void test_driver_manual_calibration_gives_up_and_keeps_the_bias(void)
     QMI8658_GyroCalEvent last = QMI8658_GYROCAL_EVENT_NONE;
     for (int i = 0; i < 1000 && QMI8658_GyroCalibrationActive(); i++)
     {
-        driver_step(1, 0, 0, 20.0f, 0, 0, 40); /* a turn beyond any sensor offset, all the time */
+        driver_step(1, noise(0.002f), 0, 20.0f, 0, 0, 40); /* a turn beyond any sensor offset, all the time */
         count_events(&last, QMI8658_GYROCAL_EVENT_GAVE_UP);
     }
     TEST_ASSERT_EQUAL(QMI8658_GYROCAL_EVENT_GAVE_UP, last);
@@ -545,7 +545,7 @@ void test_driver_gyro_low_pass_applies_the_panel_alignment_once(void)
     PanelAlignment.y = 5;
     FilterMoltiplierGyro = 4;
     for (int i = 0; i < 300; i++)
-        driver_step(1, 0, 0, 0, 0, 100.0f, 40); /* roll rate on the sensor's z */
+        driver_step(1, noise(0.002f), 0, 0, 0, 100.0f, 40); /* roll rate on the sensor's z */
 
     IMUdata aS = {.x = 100.0f, .y = 0, .z = 0}, expect;
     PanelAlignmentMatrixApply(aS, &expect, PanelAlignment);
@@ -564,6 +564,239 @@ void test_driver_gyro_low_pass_applies_the_panel_alignment_once(void)
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 100.0f, sqrtf(ng));
     /* and the alignment is there: the roll axis turned by 5 degrees */
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 5.0f, acosf(GyroFiltered.z / sqrtf(ng)) * R2D);
+}
+
+/* =============================================================================
+ * #158 An IMU that stops answering. The display task asks QMI8658_AttitudeValid()
+ * ========================================================================== */
+
+/* The driver loop for ms, level, with the noise of a live sensor */
+static void fly(uint32_t ms)
+{
+    for (uint32_t t = 0; t < ms; t += 40)
+        driver_step(1 + noise(0.003f), noise(0.003f), noise(0.003f), noise(0.1f), noise(0.1f), noise(0.1f), 40);
+}
+
+/* Time passes without the driver loop */
+static void only_time(uint32_t ms)
+{
+    clockUs += (int64_t)ms * 1000;
+    host_stub_set_time_us(clockUs);
+}
+
+static void level_and_valid(void)
+{
+    AttitudeBalanceAlpha = 0.92f; /* what an RB-02 runs with nothing stored */
+    q0 = 1;
+    q1 = q2 = q3 = 0;
+    fly(2000);
+    TEST_ASSERT_TRUE(QMI8658_AttitudeValid());
+}
+
+/* ms until valid, or -1 */
+static int fly_until_valid(uint32_t maxMs)
+{
+    for (uint32_t t = 0; t < maxMs; t += 40)
+    {
+        fly(40);
+        if (QMI8658_AttitudeValid())
+            return (int)t + 40;
+    }
+    return -1;
+}
+
+/* Covers: #158-10 */
+void test_imu_failed_read_is_never_a_sample(void)
+{
+    const int what[] = {FAKE_QMI8658_FAIL_ALL, FAKE_QMI8658_FAIL_ACCEL, FAKE_QMI8658_FAIL_GYRO};
+    for (unsigned i = 0; i < 3; i++)
+    {
+        level_and_valid();
+        IMUdata accel = AccelFiltered, gyro = GyroFiltered;
+        float q[4] = {q0, q1, q2, q3}, pitch = AttitudePitch, roll = AttitudeRoll, g = GFactorMax;
+        fake_qmi8658_fail(what[i]);
+        fly(40);
+        TEST_ASSERT_EQUAL_MEMORY(&accel, &AccelFiltered, sizeof(accel));
+        TEST_ASSERT_EQUAL_MEMORY(&gyro, &GyroFiltered, sizeof(gyro));
+        TEST_ASSERT_EQUAL_FLOAT(q[1], q1);
+        TEST_ASSERT_EQUAL_FLOAT(pitch, AttitudePitch);
+        TEST_ASSERT_EQUAL_FLOAT(roll, AttitudeRoll);
+        TEST_ASSERT_EQUAL_FLOAT(g, GFactorMax);
+        /* One lost sample is no INOP, and the next one is used */
+        TEST_ASSERT_TRUE(QMI8658_AttitudeValid());
+        fake_qmi8658_fail(FAKE_QMI8658_FAIL_NONE);
+        fly(400);
+        TEST_ASSERT_TRUE(QMI8658_AttitudeValid());
+        /* For longer it is one, whichever sensor fails */
+        fake_qmi8658_fail(what[i]);
+        fly(1000);
+        TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
+        fake_qmi8658_fail(FAKE_QMI8658_FAIL_NONE);
+        fly(5000);
+    }
+}
+
+/* A lost sample does not lose the turn: the next one covers its time */
+void test_imu_one_lost_sample_keeps_the_roll(void)
+{
+    level_and_valid();
+    float before = AttitudeRoll;
+    for (int i = 0; i < 25; i++) /* 1 s at 30 deg/s, one sample in five lost */
+    {
+        fake_qmi8658_fail(i % 5 == 2 ? FAKE_QMI8658_FAIL_ALL : FAKE_QMI8658_FAIL_NONE);
+        driver_step(2, noise(0.003f), 0, 0, 0, 30, 40); /* 2 g: the accelerometer is not trusted */
+    }
+    TEST_ASSERT_FLOAT_WITHIN(1.0f, 30.0f, fabsf(AttitudeRoll - before));
+}
+
+/* Covers: #158-20 */
+void test_imu_inop_within_1s_with_the_sensor_task_blocked(void)
+{
+    level_and_valid();
+    only_time(900);
+    TEST_ASSERT_TRUE(QMI8658_AttitudeValid());
+    /* The display looks every 100 ms: the one at 1 s sees it */
+    only_time(1);
+    TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
+    only_time(199);
+    TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
+    /* Covers: #158-50. The task is back: not valid at once, the turn meanwhile is unknown */
+    fly(1000);
+    TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
+}
+
+/* Covers: #158-30 */
+void test_imu_repeated_data_is_a_failure(void)
+{
+    level_and_valid();
+    for (int t = 0; t < 1040; t += 40)
+        driver_step(1, 0.1f, 0, 0.5f, 0, 0, 40);
+    TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
+    /* One bit that moves, on one axis, is a live sensor */
+    TEST_ASSERT_TRUE(fly_until_valid(10000) > 0);
+    for (int i = 0; i < 500; i++)
+    {
+        driver_step(1 + ((i / 10) & 1) * accelScales, 0, 0, 0.5f, 0, 0, 40);
+        TEST_ASSERT_TRUE(QMI8658_AttitudeValid());
+    }
+}
+
+/* Covers: #158-30 */
+void test_imu_quiet_sensor_is_never_inop(void)
+{
+    level_and_valid();
+    for (int i = 0; i < 90000; i++) /* one hour, less than a bit of noise on every axis */
+    {
+        driver_step(1 + noise(0.7f) * accelScales, noise(0.7f) * accelScales, noise(0.7f) * accelScales,
+                    noise(0.7f) * gyroScales, noise(0.7f) * gyroScales, noise(0.7f) * gyroScales, 40);
+        TEST_ASSERT_TRUE(QMI8658_AttitudeValid());
+    }
+}
+
+/* Covers: #158-50 */
+void test_imu_recovery_waits_for_the_attitude_to_settle(void)
+{
+    level_and_valid();
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_ALL);
+    fly(5000);
+    TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
+    /* Meanwhile the aircraft has banked 40 degrees: the old attitude is wrong */
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_NONE);
+    int valid = -1;
+    for (int t = 40; t <= 60000 && valid < 0; t += 40)
+    {
+        driver_step(cosf(40 * D2R) + noise(0.003f), sinf(40 * D2R), 0, noise(0.1f), noise(0.1f), noise(0.1f), 40);
+        if (QMI8658_AttitudeValid())
+            valid = t;
+    }
+    TEST_ASSERT_TRUE_MESSAGE(valid >= 3000, "at least the settling time");
+    TEST_ASSERT_FLOAT_WITHIN(6.0f, 40.0f, fabsf(AttitudeRoll));
+}
+
+/* Covers: #158-50 */
+void test_imu_gap_is_not_integrated(void)
+{
+    level_and_valid();
+    only_time(30000);
+    driver_step(2, noise(0.003f), 0, 0, 0, 20, 40); /* 20 deg/s now is not 600 degrees */
+    TEST_ASSERT_TRUE(fabsf(AttitudeRoll) < 5);
+}
+
+/* Covers: #158-50. The chip restarts with its sensors off and the default ranges */
+void test_imu_power_loss_sets_the_chip_up_again(void)
+{
+    level_and_valid();
+    uint8_t ctrl[9];
+    for (uint8_t r = QMI8658_CTRL1; r <= QMI8658_CTRL7; r++)
+        ctrl[r] = fake_qmi8658_reg(r);
+    GyroBias.x = 3; /* of before: the chip measures its own offset at boot, and lost it */
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_ALL);
+    fly(3000);
+    fake_qmi8658_power_cycle();
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_NONE);
+    int valid = fly_until_valid(60000);
+    TEST_ASSERT_TRUE_MESSAGE(valid > RB02_GYROCAL_WINDOW_MS, "not before the gyro bias is measured again");
+    for (uint8_t r = QMI8658_CTRL1; r <= QMI8658_CTRL7; r++)
+        TEST_ASSERT_EQUAL_HEX8(ctrl[r], fake_qmi8658_reg(r));
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.0f, GyroBias.x);
+}
+
+/* CAGE in a turn, after a loss of power: it gives up on the old bias only when there is one */
+void test_imu_power_loss_then_cage_in_a_turn_still_recovers(void)
+{
+    level_and_valid();
+    fake_qmi8658_power_cycle();
+    fly(4000);
+    QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_MANUAL_WINDOWS);
+    for (int t = 0; t < 40000; t += 40)
+    {
+        driver_step(1, noise(0.003f), 0, 20 + noise(0.1f), noise(0.1f), noise(0.1f), 40);
+        TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
+    }
+    TEST_ASSERT_TRUE(fly_until_valid(20000) > 0);
+}
+
+/* A gap that is no loss of power keeps the bias and starts no calibration */
+void test_imu_recovery_keeps_the_bias(void)
+{
+    level_and_valid();
+    GyroBias.x = -0.02f;
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_ALL);
+    fly(10000);
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_NONE);
+    TEST_ASSERT_TRUE(fly_until_valid(10000) > 0);
+    TEST_ASSERT_FALSE(QMI8658_GyroCalibrationActive());
+    TEST_ASSERT_EQUAL_FLOAT(-0.02f, GyroBias.x);
+}
+
+/* Covers: #158-60 */
+void test_imu_failed_read_holds_the_loop_100ms_at_most(void)
+{
+    const int what[] = {FAKE_QMI8658_FAIL_ALL, FAKE_QMI8658_FAIL_ACCEL, FAKE_QMI8658_FAIL_GYRO};
+    for (unsigned i = 0; i < 3; i++)
+    {
+        level_and_valid();
+        fake_qmi8658_fail(what[i]);
+        (void)fake_qmi8658_waited_ms();
+        for (int loop = 0; loop < 250; loop++)
+        {
+            fly(40);
+            uint32_t waited = fake_qmi8658_waited_ms();
+            TEST_ASSERT_TRUE(waited > 0 && waited <= 100);
+        }
+        fake_qmi8658_fail(FAKE_QMI8658_FAIL_NONE);
+        fly(5000);
+    }
+}
+
+/* No IMU on this board (LCD-4): never valid */
+void test_imu_absent_is_never_valid(void)
+{
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_ALL);
+    QMI8658_Init();
+    fake_qmi8658_fail(FAKE_QMI8658_FAIL_NONE);
+    fly(5000);
+    TEST_ASSERT_FALSE(QMI8658_AttitudeValid());
 }
 
 /* =============================================================================
@@ -751,6 +984,18 @@ int main(void)
     RUN_TEST(test_driver_calibration_does_not_write_the_sensor_offset);
     RUN_TEST(test_driver_manual_calibration_gives_up_and_keeps_the_bias);
     RUN_TEST(test_driver_gyro_low_pass_applies_the_panel_alignment_once);
+    RUN_TEST(test_imu_failed_read_is_never_a_sample);
+    RUN_TEST(test_imu_one_lost_sample_keeps_the_roll);
+    RUN_TEST(test_imu_inop_within_1s_with_the_sensor_task_blocked);
+    RUN_TEST(test_imu_repeated_data_is_a_failure);
+    RUN_TEST(test_imu_quiet_sensor_is_never_inop);
+    RUN_TEST(test_imu_recovery_waits_for_the_attitude_to_settle);
+    RUN_TEST(test_imu_gap_is_not_integrated);
+    RUN_TEST(test_imu_power_loss_sets_the_chip_up_again);
+    RUN_TEST(test_imu_power_loss_then_cage_in_a_turn_still_recovers);
+    RUN_TEST(test_imu_recovery_keeps_the_bias);
+    RUN_TEST(test_imu_failed_read_holds_the_loop_100ms_at_most);
+    RUN_TEST(test_imu_absent_is_never_valid);
     RUN_TEST(test_replay_slow_roll_goes_inverted_without_pitch_beyond_90);
     RUN_TEST(test_replay_wingover_follows_the_g5);
     return UNITY_END();

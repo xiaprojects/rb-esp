@@ -284,6 +284,12 @@ old firmware reads it the same way in normal flight. Gyro calibration (boot, CAG
 is one averaged software path, `QMI8658_GyroCalibrationStart()`; the sensor's hardware
 offset is no longer written.
 
+**An IMU that stops is INOP within 1 s** (1.7.5, #158). `QMI8658_Loop()` uses a sample only when both
+reads succeeded and publishes the time of the last good one; `rb_update_attitude_inop()` judges its age in
+the display task, at each tick, because a blocked driver task cannot report itself. After a gap the
+attitude comes back only once it has agreed with gravity for 3 s. The IMU reads wait 20 ms at most, the other
+`I2C_Read()` callers still up to 1 s.
+
 **No absolute heading on most builds.** The QMI8658 is a 6-axis IMU, so `-AttitudeYaw` is
 Madgwick yaw with an arbitrary origin at boot plus drift. `AttitudeYawCorrection` anchors it
 to true GPS track, but it only exists `#ifdef RB_ENABLE_TRK` — and the traffic templates

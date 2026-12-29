@@ -74,3 +74,6 @@ void I2C_Init(void);
 // Reg addr is 8 bit
 esp_err_t I2C_Write(uint8_t Driver_addr, uint8_t Reg_addr, const uint8_t *Reg_data, uint32_t Length);
 esp_err_t I2C_Read(uint8_t Driver_addr, uint8_t Reg_addr, uint8_t *Reg_data, uint32_t Length);
+// The same, but waiting at most TimeoutMs: for a device that must not hold its task when the bus hangs (#158)
+esp_err_t I2C_WriteTimeout(uint8_t Driver_addr, uint8_t Reg_addr, const uint8_t *Reg_data, uint32_t Length, uint32_t TimeoutMs);
+esp_err_t I2C_ReadTimeout(uint8_t Driver_addr, uint8_t Reg_addr, uint8_t *Reg_data, uint32_t Length, uint32_t TimeoutMs);
