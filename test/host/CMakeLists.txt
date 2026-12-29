@@ -180,6 +180,11 @@ target_compile_definitions(test_snapshot PRIVATE RB_ENABLE_SLAVE_DEVICE=1 RB_ENA
 target_include_directories(test_snapshot PRIVATE "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658")
 target_link_libraries(test_snapshot PRIVATE Threads::Threads)
 
+# $RBCMD (RBP-008): the command parser, with the limits of the engine colours. Pure C,
+# in every build, so both build on every BuildMachine.h.
+rb_add_test(test_cmd "${RB_MAIN}/RB/RB_Cmd.c" "${RB_MAIN}/RB/RB04_EmsBand.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c")
+rb_add_test(test_ems_band "${RB_MAIN}/RB/RB04_EmsBand.c")
+
 # The console's $RBDIA parser and store, without the screen. The flag is forced, so it
 # builds on every BuildMachine.h.
 rb_add_test(test_rbdia "${RB_MAIN}/RB/RB02_RBDia.c")
