@@ -80,7 +80,7 @@ void    SC16IS750_EnableRs485(SC16IS750_t *dev, uint8_t channel, uint8_t invert)
  * survives a reboot. */
 #include "nvs.h"
 #include <string.h>
-#define FAKE_NVS_KEYS 16
+#define FAKE_NVS_KEYS 32
 #define FAKE_NVS_VALUE 128
 static struct { char key[16]; uint8_t data[FAKE_NVS_VALUE]; size_t len; int used; } fake_nvs[FAKE_NVS_KEYS];
 static int fake_nvs_enabled = 0;
@@ -145,6 +145,17 @@ esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value)
 {
     (void)handle;
     return fake_nvs_enabled ? fake_nvs_set(key, &value, 1) : ESP_ERR_NVS_NOT_FOUND;
+}
+esp_err_t nvs_get_u16(nvs_handle_t handle, const char *key, uint16_t *out)
+{
+    (void)handle;
+    size_t len = sizeof(*out);
+    return fake_nvs_enabled ? fake_nvs_get(key, out, &len) : ESP_ERR_NVS_NOT_FOUND;
+}
+esp_err_t nvs_set_u16(nvs_handle_t handle, const char *key, uint16_t value)
+{
+    (void)handle;
+    return fake_nvs_enabled ? fake_nvs_set(key, &value, sizeof(value)) : ESP_ERR_NVS_NOT_FOUND;
 }
 esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out, size_t *length)
 {

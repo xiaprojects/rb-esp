@@ -297,6 +297,14 @@ void RB02_ScreenCodeRegister(uint16_t tab, const char *code)
         screenCodes[tab] = code;
 }
 
+int RB02_ScreenTab(const char *code)
+{
+    for (int tab = 0; tab < RB02_SCREEN_CODES_MAX; tab++)
+        if (screenCodes[tab] != NULL && strcmp(screenCodes[tab], code) == 0)
+            return tab;
+    return -1;
+}
+
 const char *RB02_ScreenCode(uint16_t tab)
 {
     if (tab >= RB02_SCREEN_CODES_MAX || screenCodes[tab] == NULL)

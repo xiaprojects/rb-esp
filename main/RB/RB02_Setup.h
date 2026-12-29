@@ -33,5 +33,7 @@
 
 #ifdef RB_ENABLE_SETUP
 #include "lvgl.h"
+// Moves the panel sliders and the switches of this file to the values in use
+void RB02_Setup_Show(void);
 lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *lineY);
 #endif

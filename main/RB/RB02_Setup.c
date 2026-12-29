@@ -31,6 +31,9 @@
 #ifdef RB_ENABLE_SETUP
 #include "RB02_DriverFactory.h"
 #include "RB02_AttitudeSnapshot.h"
+#include "RB02_SharedSettings.h"
+#include "RB02_Setup.h"
+#include <math.h>
 #include <stdio.h>
 #include "nvs_flash.h"
 
@@ -68,19 +71,28 @@ extern IMUdata PanelAlignment;
 
 #define RAD2DEG (180.0f / 3.14159265f)
 void nvsStoreGyroCalibration();
+
+static lv_obj_t *panelSliderRoll = NULL;
+static lv_obj_t *panelSliderPitch = NULL;
+static lv_obj_t *panelSliderYaw = NULL;
+static lv_obj_t *switchQNHInches = NULL;
+static lv_obj_t *switchNMEAOutput = NULL;
+
+static void PanelLabel(lv_obj_t *label, const char *name, float degrees)
+{
+  char buf[16 + 8];
+  snprintf(buf, sizeof(buf), "%s: %.2f", name, degrees);
+  lv_label_set_text(label, buf);
+}
+
 static void PanelMountPitchChanged(lv_event_t *e)
 {
   int32_t value = lv_slider_get_value(lv_event_get_target(e));
   // Stored int 16 bit 32768 -> customers have 39°Pitch on Helicopters
   float equivalentFloat = value / 500.0;
 
-  PanelAlignment.x = equivalentFloat;
-
-  char buf[16 + 8];
-  sprintf(buf, "Panel Roll: %.2f", PanelAlignment.x);
-  lv_label_set_text(singletonConfig()->ui.panelMountAlignmentLabelPitch, buf);
-
-  nvsStoreGyroCalibration();
+  RB02_Shared_SetPanelAlignment(equivalentFloat, PanelAlignment.y, PanelAlignment.z);
+  PanelLabel(singletonConfig()->ui.panelMountAlignmentLabelPitch, "Panel Roll", PanelAlignment.x);
 }
 
 static void PanelMountRollChanged(lv_event_t *e)
@@ -89,13 +101,8 @@ static void PanelMountRollChanged(lv_event_t *e)
   // Stored int 16 bit 32768 -> customers have 39°Pitch on Helicopters
   float equivalentFloat = value / 500.0;
 
-  PanelAlignment.z = equivalentFloat;
-
-  char buf[16 + 8];
-  sprintf(buf, "Panel Yaw: %.2f", PanelAlignment.z);
-  lv_label_set_text(singletonConfig()->ui.panelMountAlignmentLabelRoll, buf);
-
-  nvsStoreGyroCalibration();
+  RB02_Shared_SetPanelAlignment(PanelAlignment.x, PanelAlignment.y, equivalentFloat);
+  PanelLabel(singletonConfig()->ui.panelMountAlignmentLabelRoll, "Panel Yaw", PanelAlignment.z);
 }
 
 static void PanelMountYawChanged(lv_event_t *e)
@@ -104,13 +111,8 @@ static void PanelMountYawChanged(lv_event_t *e)
   // Stored int 16 bit 32768 -> customers have 39°Pitch on Helicopters
   float equivalentFloat = value / 500.0;
 
-  PanelAlignment.y = equivalentFloat;
-
-  char buf[16 + 8];
-  sprintf(buf, "Panel Pitch: %.2f", PanelAlignment.y);
-  lv_label_set_text(singletonConfig()->ui.panelMountAlignmentLabelYaw, buf);
-
-  nvsStoreGyroCalibration();
+  RB02_Shared_SetPanelAlignment(PanelAlignment.x, equivalentFloat, PanelAlignment.z);
+  PanelLabel(singletonConfig()->ui.panelMountAlignmentLabelYaw, "Panel Pitch", PanelAlignment.y);
 }
 
 
@@ -139,15 +141,7 @@ void nvsStoreQNHInches(uint8_t isInches)
 static void QNHIsInInches(lv_event_t *e)
 {
   lv_obj_t *sw = (lv_obj_t *)lv_event_get_user_data(e);
-  if (lv_obj_get_state(sw) & LV_STATE_CHECKED)
-  {
-    singletonConfig()->qnhIsInInches = 1;
-  }
-  else
-  {
-    singletonConfig()->qnhIsInInches = 0;
-  }
-    nvsStoreQNHInches(singletonConfig()->qnhIsInInches);
+  RB02_Shared_SetQNHUnit((lv_obj_get_state(sw) & LV_STATE_CHECKED) ? 1 : 0);
 }
 
 
@@ -174,15 +168,7 @@ void nvsStoreSettingsEnableNMEAOutputChanged(uint8_t value)
 static void SettingsEnableNMEAOutputChanged(lv_event_t *e)
 {
   lv_obj_t *sw = (lv_obj_t *)lv_event_get_user_data(e);
-  if (lv_obj_get_state(sw) & LV_STATE_CHECKED)
-  {
-    singletonConfig()->settingsEnableNMEAOutput = 1;
-  }
-  else
-  {
-    singletonConfig()->settingsEnableNMEAOutput = 0;
-  }
-  nvsStoreSettingsEnableNMEAOutputChanged(singletonConfig()->settingsEnableNMEAOutput);
+  RB02_Shared_SetNMEAOutput((lv_obj_get_state(sw) & LV_STATE_CHECKED) ? 1 : 0);
 }
 
 
@@ -260,6 +246,29 @@ static void event_handler_set_panel_alignment(lv_event_t *e)
 
     nvsStoreGyroCalibration();
   }
+}
+
+static void ShowSwitch(lv_obj_t *sw, uint8_t on)
+{
+  if (on)
+    lv_obj_add_state(sw, LV_STATE_CHECKED);
+  else
+    lv_obj_clear_state(sw, LV_STATE_CHECKED);
+}
+
+void RB02_Setup_Show(void)
+{
+  if (switchNMEAOutput == NULL)
+    return; // not built yet: it is made with the values
+  RB02_UI *ui = &singletonConfig()->ui;
+  lv_slider_set_value(panelSliderRoll, lroundf(PanelAlignment.x * 500.0f), LV_ANIM_OFF);
+  lv_slider_set_value(panelSliderPitch, lroundf(PanelAlignment.y * 500.0f), LV_ANIM_OFF);
+  lv_slider_set_value(panelSliderYaw, lroundf(PanelAlignment.z * 500.0f), LV_ANIM_OFF);
+  PanelLabel(ui->panelMountAlignmentLabelPitch, "Panel Roll", PanelAlignment.x);
+  PanelLabel(ui->panelMountAlignmentLabelYaw, "Panel Pitch", PanelAlignment.y);
+  PanelLabel(ui->panelMountAlignmentLabelRoll, "Panel Yaw", PanelAlignment.z);
+  ShowSwitch(switchQNHInches, singletonConfig()->qnhIsInInches);
+  ShowSwitch(switchNMEAOutput, singletonConfig()->settingsEnableNMEAOutput);
 }
 
 lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *lineY)
@@ -366,6 +375,7 @@ lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *li
     int32_t value = PanelAlignment.x * 500.0;
 
     lv_slider_set_value(Slider, value, LV_ANIM_OFF);
+    panelSliderRoll = Slider;
     lv_obj_add_event_cb(Slider, PanelMountPitchChanged, LV_EVENT_VALUE_CHANGED, Slider);
     lv_obj_align(Slider, LV_ALIGN_CENTER, 0, *lineY + 30);
 
@@ -403,6 +413,7 @@ lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *li
     int32_t value = PanelAlignment.z * 500.0;
 
     lv_slider_set_value(Slider, value, LV_ANIM_OFF);
+    panelSliderYaw = Slider;
     lv_obj_add_event_cb(Slider, PanelMountRollChanged, LV_EVENT_VALUE_CHANGED, Slider);
     lv_obj_align(Slider, LV_ALIGN_CENTER, 0, *lineY + 30);
 
@@ -440,6 +451,7 @@ lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *li
     int32_t value = PanelAlignment.y * 500.0;
 
     lv_slider_set_value(Slider, value, LV_ANIM_OFF);
+    panelSliderPitch = Slider;
     lv_obj_add_event_cb(Slider, PanelMountYawChanged, LV_EVENT_VALUE_CHANGED, Slider);
     lv_obj_align(Slider, LV_ALIGN_CENTER, 0, *lineY + 30);
 
@@ -499,6 +511,7 @@ lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *li
     }
     lv_obj_set_size(sw, 65, 40);
     lv_obj_align(sw, LV_ALIGN_CENTER, 40, *lineY);
+    switchQNHInches = sw;
     lv_obj_add_event_cb(sw, QNHIsInInches, LV_EVENT_VALUE_CHANGED, sw);
     *lineY += 40;
   }
@@ -520,6 +533,7 @@ lv_obj_t *RB02_Setup_CreateScreen(RB02_Status *status, lv_obj_t *parent, int *li
     }
     lv_obj_set_size(sw, 65, 40);
     lv_obj_align(sw, LV_ALIGN_CENTER, 40, *lineY);
+    switchNMEAOutput = sw;
     lv_obj_add_event_cb(sw, SettingsEnableNMEAOutputChanged, LV_EVENT_VALUE_CHANGED, sw);
     *lineY += 40;
   }

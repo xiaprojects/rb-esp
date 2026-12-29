@@ -110,7 +110,7 @@ float RB02_CH32BatteryVolts(uint16_t raw);
 // 14 29812         SD card free space, MiB, 0 if no card is mounted
 //    --- 1.7.5, RBP-008: rb-platform docs/remote-commands.md ---
 // 15 1             protocol version of $RBDSP and $RBCMD
-// 16 0             $RBCMD command groups obeyed, hex: 0, none yet
+// 16 21F           $RBCMD command groups obeyed, hex: RB_Cmd_Groups()
 // 17 esp32s3       chip (CONFIG_IDF_TARGET)
 // 18 RB-02-...     image name (RB_IMAGE_ID): which firmware file this is, the
 //                  only field that tells every variant apart. Empty = unknown
@@ -155,5 +155,7 @@ uint8_t RB02_DeviceStatusDue(int64_t nowUs, int64_t *lastUs);
 // are ignored.
 #define RB02_SCREEN_CODES_MAX 32
 void RB02_ScreenCodeRegister(uint16_t tab, const char *code);
+// The other way round: the tab of a code, -1 if this variant has no such screen
+int RB02_ScreenTab(const char *code);
 // The code registered for tab, "UNK" for an unregistered or out-of-range tab.
 const char *RB02_ScreenCode(uint16_t tab);

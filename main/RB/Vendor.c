@@ -55,6 +55,8 @@ void nvsStoreFilters();
 void nvsStoreGyroCalibration();
 void nvsStoreBMPAddress(uint8_t address);
 
+void RB02_SpeedDial_DropNext(void);
+
 RB02_Status *VendorMakeDefaultsDefaultWithConfig(RB02_Status *config){
     config->settingsAutoQNH = 1;
     config->settingsCalibrateOnBoot = 0;
@@ -82,7 +84,8 @@ void VendorMakeDefaultsDefault()
     singletonConfig()->GyroHardwareCalibration.z = 0;
     singletonConfig()->bmp280override = 0;
 
-    // The same speed arcs as a new device (RB02.c)
+    // The same speed arcs as a new device (RB02.c), also over an ARC command that waits for the power-on
+    RB02_SpeedDial_DropNext();
     degreeStart = 0;
     degreeEnd = 320;
     speedKtStart = 0;

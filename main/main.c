@@ -215,8 +215,8 @@ void RB_Debug_Update_Label(int x,int y,int c)
 }
 #endif
 
-#if defined(RB_ENABLE_USB_FLARM) ||  defined(RB_ENABLE_USB_NMEA) ||  defined(RB_ENABLE_SLAVE_DEVICE)
-// External Commercial feature - USB Console input thread for FLARM and NMEA parsing
+#if defined(RB_ENABLE_USB_FLARM) ||  defined(RB_ENABLE_USB_NMEA)||  defined(RB_ENABLE_EMS) ||  defined(RB_ENABLE_SLAVE_DEVICE) || defined(RB_ENABLE_CMD)
+// USB Console input thread for FLARM and NMEA parsing, and for the $RBCMD of every build
 #include "RB_Usb.c"
 #endif
 
@@ -233,7 +233,7 @@ void app_main(void)
     }
     Driver_Init();
 
-#if defined(RB_ENABLE_USB_FLARM) ||  defined(RB_ENABLE_USB_NMEA)||  defined(RB_ENABLE_EMS) ||  defined(RB_ENABLE_SLAVE_DEVICE)
+#if defined(RB_ENABLE_USB_FLARM) ||  defined(RB_ENABLE_USB_NMEA)||  defined(RB_ENABLE_EMS) ||  defined(RB_ENABLE_SLAVE_DEVICE) || defined(RB_ENABLE_CMD)
     setvbuf(stdin, NULL, _IONBF, 0);
     // Create USB Console input thread
     xTaskCreatePinnedToCore(

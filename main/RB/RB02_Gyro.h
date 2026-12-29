@@ -34,6 +34,8 @@ lv_obj_t *RB02_Gyro_CreateScreen(lv_obj_t *parent);
 bool RB02_Gyro_Tick(RB02_Gyro *gyroStatus);
 // Centre tap: MAG -> GPS TRACK -> GYRO (RB02_HeadingSource.c), stored in NVS
 void RB02_Gyro_Touch_Center(RB02_Gyro *gyroStatus);
+// A command: that source, stored. false if this build has no such source
+bool RB02_Gyro_SetSource(RB02_Gyro *gyroStatus, RB02_HeadingSourceMode mode);
 // N/S: +-10 degrees, in GYRO only
 void RB02_Gyro_Touch_N(RB02_Gyro *gyroStatus);
 void RB02_Gyro_Touch_S(RB02_Gyro *gyroStatus);

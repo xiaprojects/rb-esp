@@ -89,6 +89,8 @@ void DidYouJoinedDiscord()
 #include "RB02_Altimeter.h"
 #include "RB02_Setup.h"
 #include "RB02_CompassSetup.h"
+#include "RB02_SharedSettings.h"
+#include "RB_CmdApply.h"
 
 // 1.1.19 GPS MAP
 #include "RB02_NMEA.h"
@@ -410,6 +412,7 @@ uint16_t speedGreen = 105;
 uint16_t speedYellow = 225;
 uint16_t speedRed = 315;
 lv_obj_t *t_autoQNH = NULL;
+static lv_obj_t *t_backlight = NULL;
 lv_obj_t *t_speedSummary = NULL;
 lv_obj_t *t_speedStart = NULL;
 lv_obj_t *t_speedEnd = NULL;
@@ -497,7 +500,7 @@ static void RB02_PrintDeviceStatusIfDue(void)
       .minFreeHeap = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
       .sdFreeMiB = SD_FreeSpaceMiB(),
       .protocolVersion = RB02_DEVICE_PROTOCOL_VERSION,
-      .commandGroups = 0,
+      .commandGroups = RB_Cmd_Groups(),
 #ifdef CONFIG_IDF_TARGET
       .chip = CONFIG_IDF_TARGET,
 #endif
@@ -1650,38 +1653,6 @@ void nvsRestoreSettings()
 
 
 
-void nvsStoreSpeedArc()
-{
-  //
-  nvs_handle_t my_handle;
-  esp_err_t err = nvs_open("storage", NVS_READWRITE, &my_handle);
-  if (err != ESP_OK)
-  {
-    printf("Error (%s) opening NVS handle!\n", esp_err_to_name(err));
-  }
-  else
-  {
-    err = nvs_set_u8(my_handle, "isKmh", isKmh);
-
-    err = nvs_set_u16(my_handle, "degreeStart", degreeStart);
-
-    err = nvs_set_u16(my_handle, "degreeEnd", degreeEnd);
-
-    err = nvs_set_u16(my_handle, "speedKtStart", speedKtStart);
-
-    err = nvs_set_u16(my_handle, "speedKtEnd", speedKtEnd);
-
-    err = nvs_set_u16(my_handle, "speedWhite", speedWhite);
-
-    err = nvs_set_u16(my_handle, "speedGreen", speedGreen);
-
-    err = nvs_set_u16(my_handle, "speedYellow", speedYellow);
-
-    err = nvs_set_u16(my_handle, "speedRed", speedRed);
-
-    nvs_close(my_handle);
-  }
-}
 #ifdef RB_ENABLE_UART
 void nvsStoreUARTBaudrate()
 {
@@ -1982,6 +1953,13 @@ uint8_t update_Speed_lvgl_tick(lv_timer_t *t)
   static int lastGPSSpeed = -1;
   static int8_t lastAirspeed = -1;
   static int8_t lastGPSBelow = -1;
+  static int8_t lastKmh = -1;
+  if (lastKmh != isKmh)
+  {
+    // 1.7.5 Title, numbers and needle in the new unit in this same tick
+    lastKmh = isKmh;
+    lastSpeed = lastGPSSpeed = lastAirspeed = -1;
+  }
   int speed = 0;
   int gpsSpeed = 0;
 
@@ -2541,6 +2519,15 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   // 1.7.4 Before the tab change return below, so no tick is ever skipped
   RB02_PrintDeviceStatusIfDue();
 
+#ifdef RB_ENABLE_CMD
+  // RBP-008: here for the same reason. Until the boot is over the commands wait: the screens do
+  // not exist yet, and the boot chooses the screen and the backlight
+  if (workflow > 100)
+  {
+    RB_Cmd_Process();
+  }
+#endif
+
   static uint16_t lastTab = 0;
 
   if (lastTab != ((lv_tabview_t *)tv)->tab_cur)
@@ -3054,6 +3041,12 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
       {
         rb_check_attitude_inop();
       }
+#ifdef RB_ENABLE_CMD
+      if (calEvent != QMI8658_GYROCAL_EVENT_REJECTED) // rejected: it is still trying
+      {
+        RB_Cmd_CageEnded(calEvent == QMI8658_GYROCAL_EVENT_ACCEPTED, RB02_GyroCal_ReasonText(calWindow.reason));
+      }
+#endif
 #ifdef RB_ENABLE_CONSOLE
       char ConsoleLogBuffer[48];
       if (calEvent == QMI8658_GYROCAL_EVENT_ACCEPTED)
@@ -3203,12 +3196,7 @@ static void mbox1_cage_event_cb(lv_event_t *e)
 #endif
       if (strcmp("CAGE", txt) == 0)
       {
-#ifdef RB_ENABLE_QMI8658
-        // 1.7.4 An averaged window with the aircraft not rotating, as on boot,
-        // in place of a single sample; GyroBias is kept if none comes in 30 s
-        QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_MANUAL_WINDOWS);
-#endif
-        rb_check_attitude_inop();
+        RB02_CageStart();
       }
       lv_msgbox_close(msgbox);
     }
@@ -3311,7 +3299,8 @@ void lv_timer_restart_msgbox(void)
   lv_obj_center(mbox1);
 }
 
-static void RB02_AltimeterQNHUpdated()
+// The QNH on the altimeter screens, in the unit chosen
+static void RB02_AltimeterQNHDraw(void)
 {
   char buf[25];
   if(singletonConfig()->qnhIsInInches){
@@ -3327,12 +3316,118 @@ static void RB02_AltimeterQNHUpdated()
   snprintf(buf, sizeof(buf), "QNH: %u %.02f", (uint16_t)QNH, ((float)QNH) / 33.8639);
 #ifdef RB_ENABLE_ALD
   lv_label_set_text(Screen_Altitude_QNH2, buf);
+#endif
+}
+
+static void RB02_AltimeterQNHUpdated()
+{
+  RB02_AltimeterQNHDraw();
+#ifdef RB_ENABLE_ALD
+  char buf[25];
   snprintf(buf, sizeof(buf), "%+ld", RB02_VariometerFeetMin(Variometer));
   lv_label_set_text(Screen_Altitude_Variometer2, buf);
 #endif
   Barometer_Update();
   // [ISSUE] with variometer on digital altimeter page #2
   Variometer = 0;
+}
+
+// ---- RBP-008: what a button and a remote command do alike, see RB_CmdApply.h ----
+
+void RB02_SetQNH(float hPa)
+{
+  QNH = hPa;
+  singletonConfig()->settingsAutoQNH = 0;
+  RB02_AltimeterQNHUpdated();
+}
+
+void RB02_CageStart(void)
+{
+#ifdef RB_ENABLE_QMI8658
+  // 1.7.4 An averaged window with the aircraft not rotating, as on boot,
+  // in place of a single sample; GyroBias is kept if none comes in 30 s
+  QMI8658_GyroCalibrationStart(QMI8658_GYROCAL_MANUAL_WINDOWS);
+#endif
+  rb_check_attitude_inop();
+}
+
+bool RB02_ShowScreen(const char *code)
+{
+  int tab = RB02_ScreenTab(code);
+  if (tab < 0)
+  {
+    return false;
+  }
+  lv_tabview_set_act(tv, tab, LV_ANIM_OFF);
+  return true;
+}
+
+void RB02_SetBacklight(uint8_t percent)
+{
+  Set_Backlight(percent);
+  if (t_backlight != NULL)
+  {
+    lv_slider_set_value(t_backlight, percent, LV_ANIM_OFF);
+  }
+}
+
+void RB02_QNHUnitChanged(void)
+{
+  RB02_AltimeterQNHDraw();
+#ifdef RB_ENABLE_AAT
+  advancedAttitude_Status.QNH = 0; // not a QNH: its next tick writes it again
+#endif
+}
+
+#ifdef RB_ENABLE_SPD
+static void ShowSpeedSummary(const uint16_t dial[RB02_DIAL_VALUES])
+{
+  char buf[60];
+  snprintf(buf, sizeof(buf), "%u->%u %u->%u W:%u G:%u Y:%u R:%u",
+           dial[RB02_DIAL_DEGREE_START], dial[RB02_DIAL_DEGREE_END], dial[RB02_DIAL_SPEED_START], dial[RB02_DIAL_SPEED_END],
+           dial[RB02_DIAL_WHITE], dial[RB02_DIAL_GREEN], dial[RB02_DIAL_YELLOW], dial[RB02_DIAL_RED]);
+  lv_label_set_text(t_speedSummary, buf);
+}
+
+// The slider of each value and its step, in the order of RB02_DIAL_*
+static lv_obj_t *SpeedSlider(int k, uint16_t *step)
+{
+  lv_obj_t *const sliders[RB02_DIAL_VALUES] = {t_speedStart, t_speedEnd, t_speedStartSpeed, t_speedEndSpeed,
+                                               t_speedWhite, t_speedGreen, t_speedYellow, t_speedRed};
+  *step = (k == RB02_DIAL_SPEED_START || k == RB02_DIAL_SPEED_END) ? 10 : 15;
+  return sliders[k];
+}
+#endif
+
+void RB02_ShowSettings(void)
+{
+  if (t_autoQNH != NULL)
+  {
+    if (singletonConfig()->settingsAutoQNH != 0)
+    {
+      lv_obj_add_state(t_autoQNH, LV_STATE_CHECKED);
+    }
+    else
+    {
+      lv_obj_clear_state(t_autoQNH, LV_STATE_CHECKED);
+    }
+  }
+#ifdef RB_ENABLE_SPD
+  if (t_speedRed != NULL)
+  {
+    uint16_t dial[RB02_DIAL_VALUES];
+    RB02_SpeedDial_Get(dial);
+    for (int k = 0; k < RB02_DIAL_VALUES; k++)
+    {
+      uint16_t step;
+      lv_obj_t *slider = SpeedSlider(k, &step);
+      lv_slider_set_value(slider, dial[k] / step, LV_ANIM_OFF);
+    }
+    ShowSpeedSummary(dial);
+    lv_dropdown_set_selected(kmhDropDown, isKmh);
+  }
+#endif
+  RB02_Setup_Show();
 }
 
 // TODO: Move to RB02_Navigator.c
@@ -3686,15 +3781,7 @@ static void ChangeAttitudeBalanceAlphaChanged(lv_event_t *e)
 static void AutoQNHModeChanged(lv_event_t *e)
 {
   lv_obj_t *sw = (lv_obj_t *)lv_event_get_user_data(e);
-  if (lv_obj_get_state(sw) & LV_STATE_CHECKED)
-  {
-    singletonConfig()->settingsAutoQNH = 1;
-  }
-  else
-  {
-    singletonConfig()->settingsAutoQNH = 0;
-  }
-  nvsStorePCal();
+  RB02_Shared_SetAutoQNH((lv_obj_get_state(sw) & LV_STATE_CHECKED) ? 1 : 0);
 }
 static void DeviceIsDemoModeChanged(lv_event_t *e)
 {
@@ -3743,37 +3830,21 @@ static void AltimeterOverrideChanged(lv_event_t *e)
 #ifdef RB_ENABLE_SPD
 static void SpeedDegreeStartChanged(lv_event_t *e)
 {
-  uint16_t new_Start = 15 * lv_slider_get_value(t_speedStart);
-  uint16_t new_End = 15 * lv_slider_get_value(t_speedEnd);
-  uint16_t new_StartSpeed = 10 * lv_slider_get_value(t_speedStartSpeed);
-  uint16_t new_EndSpeed = 10 * lv_slider_get_value(t_speedEndSpeed);
-  uint16_t new_White = 15 * lv_slider_get_value(t_speedWhite);
-  uint16_t new_Green = 15 * lv_slider_get_value(t_speedGreen);
-  uint16_t new_Yellow = 15 * lv_slider_get_value(t_speedYellow);
-  uint16_t new_Red = 15 * lv_slider_get_value(t_speedRed);
-
-  degreeStart = new_Start;
-  degreeEnd = new_End;
-  speedKtStart = new_StartSpeed;
-  speedKtEnd = new_EndSpeed;
-  speedWhite = new_White;
-  speedGreen = new_Green;
-  speedYellow = new_Yellow;
-  speedRed = new_Red;
-
-  char buf[60];
-  snprintf(buf, 60, "%u->%u %u->%u W:%u G:%u Y:%u R:%u",
-           degreeStart,
-           degreeEnd,
-           speedKtStart,
-           speedKtEnd,
-           speedWhite,
-           speedGreen,
-           speedYellow,
-           speedRed);
-  lv_label_set_text(t_speedSummary, buf);
-
-  nvsStoreSpeedArc();
+  uint16_t dial[RB02_DIAL_VALUES];
+  int moved = -1;
+  for (int k = 0; k < RB02_DIAL_VALUES; k++)
+  {
+    uint16_t step;
+    lv_obj_t *slider = SpeedSlider(k, &step);
+    dial[k] = step * lv_slider_get_value(slider);
+    if (slider == lv_event_get_target(e))
+    {
+      moved = k;
+    }
+  }
+  RB02_SpeedDial_FromSliders(dial, moved);
+  RB02_SpeedDial_Get(dial);
+  ShowSpeedSummary(dial);
 }
 #endif
 
@@ -3873,36 +3944,7 @@ static void event_handler_reset_to_default(lv_event_t *e)
 
     // Show the restored values. SpeedDegreeStartChanged() stores all the speed sliders at once: left on
     // the old positions, the next one touched would store the old arcs again
-    if (t_autoQNH != NULL)
-    {
-      if (singletonConfig()->settingsAutoQNH != 0)
-      {
-        lv_obj_add_state(t_autoQNH, LV_STATE_CHECKED);
-      }
-      else
-      {
-        lv_obj_clear_state(t_autoQNH, LV_STATE_CHECKED);
-      }
-    }
-#ifdef RB_ENABLE_SPD
-    if (t_speedSummary != NULL)
-    {
-      lv_slider_set_value(t_speedStart, degreeStart / 15, LV_ANIM_OFF);
-      lv_slider_set_value(t_speedEnd, degreeEnd / 15, LV_ANIM_OFF);
-      lv_slider_set_value(t_speedStartSpeed, speedKtStart / 10, LV_ANIM_OFF);
-      lv_slider_set_value(t_speedEndSpeed, speedKtEnd / 10, LV_ANIM_OFF);
-      lv_slider_set_value(t_speedWhite, speedWhite / 15, LV_ANIM_OFF);
-      lv_slider_set_value(t_speedGreen, speedGreen / 15, LV_ANIM_OFF);
-      lv_slider_set_value(t_speedYellow, speedYellow / 15, LV_ANIM_OFF);
-      lv_slider_set_value(t_speedRed, speedRed / 15, LV_ANIM_OFF);
-
-      char buf[60];
-      snprintf(buf, sizeof(buf), "%u->%u %u->%u W:%u G:%u Y:%u R:%u",
-               degreeStart, degreeEnd, speedKtStart, speedKtEnd,
-               speedWhite, speedGreen, speedYellow, speedRed);
-      lv_label_set_text(t_speedSummary, buf);
-    }
-#endif
+    RB02_ShowSettings();
   }
 }
 static void event_handler_power_off(lv_event_t *e)
@@ -3941,11 +3983,9 @@ static void event_handler_kmh_menu(lv_event_t *e)
     LV_LOG_USER("Option: %s", buf);
 
     if (strcmp(buf, "Imperial Units") == 0)
-      isKmh = 0;
+      RB02_Shared_SetSpeedUnit(0);
     if (strcmp(buf, "Metric Units") == 0)
-      isKmh = 1;
-
-    nvsStoreSpeedArc();
+      RB02_Shared_SetSpeedUnit(1);
   }
 }
 #ifdef RB_ENABLE_UART
@@ -4360,6 +4400,7 @@ static void Onboard_create_Setup(lv_obj_t *parent)
     lv_obj_set_style_outline_color(DisableFiltering, lv_color_hex(0xD3D3D3), LV_PART_INDICATOR);
     lv_slider_set_range(DisableFiltering, 0, Backlight_MAX);
     lv_slider_set_value(DisableFiltering, 100, LV_ANIM_OFF);
+    t_backlight = DisableFiltering;
     lv_obj_add_event_cb(DisableFiltering, Backlight_adjustment_event_Changed, LV_EVENT_VALUE_CHANGED, DisableFiltering);
     lv_obj_align(DisableFiltering, LV_ALIGN_CENTER, 0, lineY + 30);
 

@@ -121,6 +121,9 @@ void RB02_HeadingSource_Init(RB02_HeadingSource *s, bool magBuilt, uint8_t store
 void RB02_HeadingSource_WithoutGps(RB02_HeadingSource *s);
 /* Centre tap. Returns the new mode, for the caller to store. */
 RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB02_HeadingInputs *in);
+/* A command: that source, chosen as with a tap, GYR with no jump too. Already on it: nothing moves.
+ * false, and no change, if this build has no such source. */
+bool RB02_HeadingSource_Set(RB02_HeadingSource *s, const RB02_HeadingInputs *in, RB02_HeadingSourceMode mode);
 /* N/S: +-RB02_HDG_GYR_STEP. Only in GYR; returns false otherwise. */
 bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta);
 /* What to draw now. Records the value shown, and in TRK keeps the gyro

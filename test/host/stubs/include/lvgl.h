@@ -37,7 +37,7 @@ typedef struct _lv_disp_t { int _unused; } lv_disp_t;
 typedef uint32_t lv_style_selector_t;
 typedef uint32_t lv_obj_flag_t;
 
-enum { LV_IMG_CF_TRUE_COLOR = 4, LV_IMG_CF_TRUE_COLOR_ALPHA = 5, LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED = 6 };
+enum { LV_IMG_CF_TRUE_COLOR = 4, LV_IMG_CF_TRUE_COLOR_ALPHA = 5, LV_IMG_CF_TRUE_COLOR_CHROMA_KEYED = 6, LV_IMG_CF_INDEXED_4BIT = 9 };
 
 typedef struct {
     struct { uint32_t cf : 5; uint32_t always_zero : 3; uint32_t reserved : 2; uint32_t w : 11; uint32_t h : 11; } header;
@@ -121,6 +121,7 @@ void *lv_mem_alloc(size_t size);
 void lv_memset_00(void *dst, size_t len);
 lv_color_t lv_color_make(uint8_t r, uint8_t g, uint8_t b); /* RGB565 */
 lv_color_t lv_color_white(void);
+lv_color_t lv_color_black(void);
 lv_coord_t lv_disp_get_hor_res(lv_disp_t *disp);
 lv_coord_t lv_disp_get_ver_res(lv_disp_t *disp);
 int16_t lv_trigo_sin(int16_t angle);

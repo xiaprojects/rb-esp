@@ -190,6 +190,61 @@ rb_add_test(test_ems_band "${RB_MAIN}/RB/RB04_EmsBand.c")
 rb_add_test(test_ems_screen "${RB_MAIN}/RB/RB04_EmsBand.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c")
 target_compile_definitions(test_ems_screen PRIVATE RB_ENABLE_EMS=1)
 
+# $RBCMD obeyed: from the line on USB to the function of the button, with the real heading
+# source, compass service and gyro calibration. The flags are forced; an RB-09 has no compass.
+if("RB_ENABLE_SLAVE_DEVICE" IN_LIST RB_BM_DEFINES)
+  message(STATUS "Skipping test_cmd_apply: main/RB/BuildMachine.h is an RB-09, which turns RB_ENABLE_MAG off.")
+else()
+  rb_add_test(test_cmd_apply
+              "${RB_MAIN}/RB/RB_Cmd.c" "${RB_MAIN}/RB/RB04_EmsBand.c" "${RB_MAIN}/RB/RB02_GUIHelpers.c"
+              "${RB_MAIN}/RB/RB02_SharedSettings.c" "${RB_MAIN}/RB/RB02_Gyro.c" "${RB_MAIN}/RB/RB02_HeadingSource.c"
+              "${RB_MAIN}/RB/RB02_Compass.c" "${RB_MAIN}/RB/RB02_CompassStore.c"
+              "${RB_MAIN}/RB/RB02_AttitudeSnapshot.c" "${RB_MAIN}/RB/RB02_AttitudeMath.c" "${RB_MAIN}/RB/madgwick.c"
+              "${RB_MAIN}/RB/RB09_Slave.c" "${RB_MAIN}/QMI8658/QMI8658.c"
+              "${RB_MAIN}/Magnetometer/RB_MagRegistry.c" "${RB_MAIN}/Magnetometer/mag_mmc5883ma.c"
+              "${RB_MAIN}/Magnetometer/mag_qmc5883p.c" "${RB_MAIN}/Magnetometer/mag_qmc5883l.c"
+              "${RB_MAIN}/Magnetometer/mag_hmc5883l.c" "${RB_MAIN}/Magnetometer/mag_ak8963.c"
+              sim/fake_mag_bus.c sim/fake_qmi8658.c)
+  target_compile_definitions(test_cmd_apply PRIVATE RB_ENABLE_TRK=1 RB_ENABLE_MAG=1 RB_ENABLE_GPS=1 RB_ENABLE_EMS=1
+                             RB_HOST_SIM=1)
+  target_include_directories(test_cmd_apply PRIVATE sim "${RB_MAIN}/Magnetometer" "${RB_MAIN}/I2C_Driver"
+                             "${RB_MAIN}/QMI8658")
+
+  # RB_CmdGroups.c once for each of these templates. BuildMachine.h is included by quoted path, so
+  # each one is a copy of the few files it needs, with the template as its BuildMachine.h.
+  function(rb_cmd_variant name template)
+    set(dir "${CMAKE_CURRENT_BINARY_DIR}/gen/cmd-${name}")
+    foreach(f RB_CmdGroups.c RB_CmdApply.h RB_Cmd.h RB02_Defines.h)
+      configure_file("${RB_MAIN}/RB/${f}" "${dir}/${f}" COPYONLY)
+    endforeach()
+    configure_file("${RB_MAIN}/RB/BuildMachine-Template-${template}.h" "${dir}/BuildMachine.h" COPYONLY)
+    if(name STREQUAL "off")
+      file(READ "${RB_MAIN}/RB/RB02_Defines.h" defines)
+      string(REPLACE "#define RB_ENABLE_CMD 1" "" defines "${defines}")
+      file(WRITE "${dir}/RB02_Defines.h" "${defines}")
+    endif()
+    if(name STREQUAL "nogps") # no template is like this: altimeters, and no GPS
+      file(READ "${dir}/BuildMachine.h" defines)
+      string(REPLACE "#define RB_ENABLE_GPS 1" "" defines "${defines}")
+      file(WRITE "${dir}/BuildMachine.h" "${defines}")
+    endif()
+    add_library(cmd_${name} OBJECT "${dir}/RB_CmdGroups.c")
+    target_link_libraries(cmd_${name} PRIVATE rb_host_flags)
+    target_compile_definitions(cmd_${name} PRIVATE RB_Cmd_Obeys=RB_Cmd_Obeys_${name} RB_Cmd_Groups=RB_Cmd_Groups_${name})
+    target_sources(test_cmd_apply PRIVATE $<TARGET_OBJECTS:cmd_${name}>)
+  endfunction()
+  rb_cmd_variant(gps     RB-02-NONTOUCH-30hz-GPS-2.8)
+  rb_cmd_variant(mag     RB-02-NONTOUCH-30hz-MAG-2.8)
+  rb_cmd_variant(ems     RB-04-TOUCH-30hz-EMS-USB-2.8)
+  rb_cmd_variant(traffic RB-02-TOUCH-30hz-TRAFFIC-2.8)
+  rb_cmd_variant(slave   RB-09-TOUCH-30hz-USB-2.8)
+  rb_cmd_variant(usb     RB-02-TOUCH-30hz-USB-2.8)
+  rb_cmd_variant(usb40   RB-02-TOUCH-30hz-USB-4.0)
+  rb_cmd_variant(light   RB-02-TOUCH-30hz-LIGHT-2.8)
+  rb_cmd_variant(nogps   RB-02-NONTOUCH-30hz-GPS-2.8)
+  rb_cmd_variant(off     RB-02-NONTOUCH-30hz-GPS-2.8)
+endif()
+
 # The console's $RBDIA parser and store, without the screen. The flag is forced, so it
 # builds on every BuildMachine.h.
 rb_add_test(test_rbdia "${RB_MAIN}/RB/RB02_RBDia.c")

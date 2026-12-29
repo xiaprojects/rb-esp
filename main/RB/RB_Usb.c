@@ -33,7 +33,7 @@
  * More about in https://www.rbavionics.com and Discord community
  * 
  */
-#if defined(RB_ENABLE_USB_FLARM) ||  defined(RB_ENABLE_USB_NMEA)||  defined(RB_ENABLE_EMS) ||  defined(RB_ENABLE_SLAVE_DEVICE)
+#if defined(RB_ENABLE_USB_FLARM) ||  defined(RB_ENABLE_USB_NMEA)||  defined(RB_ENABLE_EMS) ||  defined(RB_ENABLE_SLAVE_DEVICE) || defined(RB_ENABLE_CMD)
 /**
  * @brief USB Console input thread function
  * 
@@ -57,6 +57,9 @@ uint8_t RB09_Remote_ParseCompass(const uint8_t *data, uint16_t len, RB09_RemoteC
 #endif
 #if defined(RB_ENABLE_CONSOLE)
 #include "RB02_RBDia.h"
+#endif
+#if defined(RB_ENABLE_CMD)
+#include "RB_CmdApply.h"
 #endif
 void usb_console_input_thread(void *parameter)
 {
@@ -98,6 +101,10 @@ void usb_console_input_thread(void *parameter)
                     #if defined(RB_ENABLE_CONSOLE) && !defined(RB_ENABLE_USB_NMEA)
                     // With RB_ENABLE_USB_NMEA, NMEA_ParseBuffer() above already read it
                     RB02_RBDia_Parse(RB02_RBDia_Log(), command_buffer, buffer_index, esp_timer_get_time());
+                    #endif
+                    #if defined(RB_ENABLE_CMD)
+                    // Confirms and queues it: rb_increase_lvgl_tick() obeys it
+                    RB_Cmd_Receive(command_buffer, buffer_index);
                     #endif
                     buffer_index = 0;
                 }

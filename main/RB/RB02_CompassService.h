@@ -165,6 +165,8 @@ bool RB02_CompassService_Field(float fieldUt[3], float *heading);
 void RB02_CompassService_Command(RB02_CompassCommand cmd);
 /* Settings -> Compass filtering: 0 none .. RB02_COMPASS_FILTER_MAX, applied and saved by the loop */
 void RB02_CompassService_SetFilter(uint8_t level);
+/* 0..RB02_COMPASS_MOUNTINGS - 1, applied and saved by the loop. Clears the skew, as MOUNT_NEXT */
+void RB02_CompassService_SetMounting(uint8_t mounting);
 #endif
 
 #endif

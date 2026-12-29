@@ -412,6 +412,14 @@ void RB02_AdvancedAttitude_Tick(RB02_AdvancedAttitude_Status *aaStatus, gps_t *g
         isKt = 1.0;
     }
     int16_t speedValue = gpsStatus->speed / isKt;
+    // 1.7.5 The unit can change while the screen exists: the name in the same tick as the number
+    static int8_t lastKmh = -1;
+    if (lastKmh != isKmh)
+    {
+        lastKmh = isKmh;
+        lv_label_set_text(aaStatus->lv_speed_unit, isKmh == 1 ? "KMH" : "KT");
+        aaStatus->Speed = -1;
+    }
 
     if (aaStatus->Speed != speedValue)
     {
