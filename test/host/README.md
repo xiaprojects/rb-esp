@@ -90,11 +90,11 @@ wingover replay takes that off and says why.
 `test_compass` tests the RB-02 compass without a chip. The procedure it checks is in
 `docs/compass-calibration.md`, and the plan in `docs/tech-debt/rb02-compass-port.md`.
 
-Fixtures: three RB-01 flights of I-RVDX, from roastbeef
+Fixtures: three RB-01 flights of the test aircraft, from roastbeef
 (`docs/tech-debt/rb02-compass-port/fixtures/`). Each row is one second: a QMC5883P reading in
 the chip frame (about mG, the output of a 20 Hz 7/8 EWMA), the RB-01 pitch and roll, GPS
 track and speed, and `ref_heading_deg`, the heading roastbeef's `common.HeadingFromMagQ`
-computes for that row with I-RVDX's calibration.
+computes for that row with the test aircraft's calibration.
 
 | File | Rows | What it is |
 |---|---|---|
@@ -108,8 +108,8 @@ What the suite checks:
   allows 0.1). Synthetic fields: N/E/S/W read 0/90/180/270 (the atan2 sign), tilt
   compensation in bank and pitch, the 24 mountings are distinct rotations.
 * **Calibration:** a simulated procedure (360 deg left and right at 30 deg of bank, on the
-  I-RVDX field) is fitted back to within 1 uT on X/Y and 3 uT on Z. A fit on real leg 1
-  keeps leg 2's level cruise within 2 deg of I-RVDX's own calibration against the GPS
+  test aircraft field) is fitted back to within 1 uT on X/Y and 3 uT on Z. A fit on real leg 1
+  keeps leg 2's level cruise within 2 deg of the test aircraft's own calibration against the GPS
   track. Straight cruise, ground samples, one turn only, and noise are refused.
 * **Gate:** frozen vector (40 reads), stuck axis (60), spike hold and time-out, the heading
   jump check. The 28 Nov flight is rebuilt at 20 Hz with the corrupted raw samples put back

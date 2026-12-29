@@ -117,7 +117,7 @@ target_include_directories(test_panelscale PRIVATE "${RB_MAIN}/LVGL_Driver")
 # RB-02 compass: the core, the TRK screen's MAG / TRK / GYR state machine, NVS,
 # and the magnetometer drivers on a scripted bus (sim/fake_mag_bus.c). Pure C,
 # so it builds on every BuildMachine.h. Golden and replay data: RB-01 flights of
-# I-RVDX (fixtures/mag_*.csv).
+# The test aircraft (fixtures/mag_*.csv).
 rb_add_test(test_compass
             "${RB_MAIN}/RB/RB02_Compass.c"
             "${RB_MAIN}/RB/RB02_CompassStore.c"
