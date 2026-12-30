@@ -45,7 +45,7 @@ Nothing here was tried on a device for this document.
 | ID | Failure condition | Effect on the pilot | Severity | What is there | What is missing | Mark |
 |---|---|---|---|---|---|---|
 | RB02-FHA-ATT-1 | Attitude lost | Uses the required instruments or the horizon outside | Minor | INOP within 1 s when the sensor stops, repeats its data or its task is blocked; back only after 3 s of agreement with gravity | The horizon stays drawn above the INOP banner and can still be followed | T `test_imu_inop_within_1s_with_the_sensor_task_blocked`, `test_imu_repeated_data_is_a_failure`; S |
-| RB02-FHA-ATT-2 | GPS stops in a turn, then the aircraft rolls out | Wrong bank for up to 5 s: **20 degrees** at worst | Major | INOP 5 s after the last `RMC`; the correction then goes to zero | A shorter limit. Issue #186, the plan waits for approval | S; T `test_the_turn_goes_when_the_gps_stops` |
+| RB02-FHA-ATT-2 | GPS stops in a turn, then the aircraft rolls out | Wrong bank for up to 5 s: **20 degrees** at worst | Major | INOP 5 s after the last `RMC`; the correction then goes to zero | A shorter limit: about 12 degrees with 2.5 s (`gps-attitude-limit.md`). Issue #186 | S; T `test_the_turn_goes_when_the_gps_stops` |
 | RB02-FHA-ATT-3 | GPS with one position a second, long turn | Error up to **4.6 degrees** in a 180 degree turn in one minute at 156 kt. With two or more a second: under 1 | Minor to major | Nothing: the page does not know the rate | A minimum GPS rate in the manual, or #176 | S |
 | RB02-FHA-ATT-4 | No GPS | A coordinated turn is shown as level: 23 degrees wrong | Minor, because INOP is shown | INOP on the attitude page | See ATT-1: the horizon stays drawn | S |
 | RB02-FHA-ATT-5 | GPS position data wrong but accepted | Wrong bank or pitch | Major | Correction limited to 1.5 g along and 2 g across the track | The checksum and the "void" status of a sentence are not checked | C; S for the checksum |
@@ -97,7 +97,7 @@ Nothing here was tried on a device for this document.
 ## 6. Result
 
 - With A1 to A4 no row is above **major**: level D is enough, as targeted.
-- The aim that every wrong or frozen value becomes a loss with INOP is **not met**. The clearest gaps: ATT-2, ATT-6, ALT-2, ALT-3 (constant value), HDG-2, SPD-3, SYS-2.
+- The aim that every wrong or frozen value becomes a loss with INOP is **not met**. The clearest gaps: ATT-2, ATT-6, ALT-2, ALT-3 (constant value), SPD-3, SYS-2.
 - **No failure rate is known** for the board, the display or the sensors. The limit for a major condition in Class I is 10⁻⁴ per hour (AC 23.1309-1E):
   it cannot be shown today.
 - These gaps are findings, not corrected here.
@@ -111,7 +111,7 @@ Nothing here was tried on a device for this document.
 | SPD-3 | Accepted as a feature, as on a physical instrument. Manual only |
 | SYS-2 | Manual only for now, technical debt. Later a running time on the screen. The gap stays open |
 | HDG-2 | Issue #185, plan approved and done |
-| ATT-2 | Issue #186, the plan waits for approval |
+| ATT-2 | Issue #186: analysis done, `gps-attitude-limit.md` recommends 2.5 s. The change waits for a decision |
 | ALT-3 | Issue #187, plan approved. Stopped task: corrected. Constant value: waits for the measurement |
 
 ## 7. Questions for the maintainer

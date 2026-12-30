@@ -315,6 +315,14 @@ rb_add_test(test_gps "${RB_MAIN}/RB/RB02_GUIHelpers.c" "${RB_MAIN}/RB/RB02_RBDia
 target_compile_definitions(test_gps PRIVATE RB_ENABLE_NAV=1 RB_ENABLE_GPS=1 RB_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(test_gps PRIVATE sim "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
+# The time limit of the GPS for the attitude: the figures of certification/gps-attitude-limit.md (#186)
+rb_add_test(test_gps_limit "${RB_MAIN}/RB/RB02_AttitudeMath.c" "${RB_MAIN}/RB/madgwick.c"
+  "${RB_MAIN}/RB/RB02_AttitudeSnapshot.c" "${RB_MAIN}/QMI8658/QMI8658.c" sim/fake_qmi8658.c
+  "${RB_MAIN}/RB/RB02_GUIHelpers.c" "${RB_MAIN}/RB/RB02_RBDia.c" "${RB_MAIN}/RB/RB_Nav.c")
+target_compile_definitions(test_gps_limit PRIVATE RB_ENABLE_NAV=1 RB_ENABLE_GPS=1)
+target_include_directories(test_gps_limit PRIVATE sim "${RB_MAIN}/I2C_Driver" "${RB_MAIN}/QMI8658"
+  "${CMAKE_CURRENT_BINARY_DIR}/gen")
+
 # Traffic integration: FLARM / ADS-B sentences -> parser -> store -> screens.
 # Driven by the fixtures in fixtures/ via the transport simulator in sim/.
 #
