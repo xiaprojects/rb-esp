@@ -27,6 +27,9 @@
  *   There is no automatic fall-back: the pilot chose it.
  * - Entering GYR sets the gyro correction so the card continues from the value
  *   shown last, with no jump. N/S +-10 act only in GYR.
+ * - GYR needs the attitude. While it is out the screen shows "GYRO NO DATA" and
+ *   INOP; after that "GYRO ALIGN", because the turn made meanwhile is unknown,
+ *   until the pilot aligns it: N/S, or MAG or TRK with a heading and back (#185).
  * - The choice is stored (the caller writes Mode to NVS) and restored at boot.
  *   Nothing stored: MAG if a calibrated chip answered at boot, otherwise TRK
  *   (a NONTOUCH build without the knob can neither change the source nor
@@ -69,6 +72,8 @@ typedef enum
     RB02_HDG_MAG_INVALID,
     RB02_HDG_TRK_NO_FIX,
     RB02_HDG_TRK_SLOW,
+    RB02_HDG_GYR_NO_DATA, /* no attitude */
+    RB02_HDG_GYR_ALIGN,   /* the attitude was out: the heading is unknown until aligned */
 } RB02_HeadingReason;
 
 typedef struct
@@ -88,6 +93,7 @@ typedef struct
     float gpsTrack;
     /* GYR: the gyro's own heading, -AttitudeYaw (arbitrary origin) */
     float gyroYaw;
+    bool gyroValid; /* the attitude is not INOP */
 } RB02_HeadingInputs;
 
 typedef struct
@@ -100,7 +106,10 @@ typedef struct
     /* Added to gyroYaw in GYR. The firmware mirrors it to
      * ui.Gyro.AttitudeYawCorrection, which the radar reads. */
     int16_t gyroCorrection;
-    bool haveLastShown;
+    bool gyroValid; /* now */
+    bool gyroSeen;  /* valid once since power-on */
+    bool gyroLost;  /* the attitude was out since the last alignment */
+    bool haveLastShown; /* lastShown is of now, the gyro valid since then */
     int16_t lastShown;
 } RB02_HeadingSource;
 
@@ -124,8 +133,12 @@ RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB0
 /* A command: that source, chosen as with a tap, GYR with no jump too. Already on it: nothing moves.
  * false, and no change, if this build has no such source. */
 bool RB02_HeadingSource_Set(RB02_HeadingSource *s, const RB02_HeadingInputs *in, RB02_HeadingSourceMode mode);
-/* N/S: +-RB02_HDG_GYR_STEP. Only in GYR; returns false otherwise. */
+/* N/S: +-RB02_HDG_GYR_STEP. Only in GYR with an attitude; returns false otherwise.
+ * It aligns: after GYRO ALIGN the heading is back. */
 bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta);
+/* The attitude is valid, or not. Call it all the time, not only with the TRK
+ * screen open: a loss that nobody saw is a loss too (#185) */
+void RB02_HeadingSource_GyroState(RB02_HeadingSource *s, bool valid);
 /* What to draw now. Records the value shown, and in TRK keeps the gyro
  * correction aligned to the GPS track, as the screen always did. Moves to MAG
  * while the pilot has not chosen and MAG can show a heading. */
@@ -133,8 +146,8 @@ RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_
 const char *RB02_HeadingSource_ModeName(RB02_HeadingSourceMode mode);
 const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingReason reason);
 /* The INOP on the TRK screen: the chosen source cannot give a heading. TRK
- * without a fix; MAG without a calibration, a chip or the master's compass.
- * Not GPS TRACK SLOW (a fix, on the ground) nor MAG INVALID (a disturbed
+ * without a fix; MAG without a calibration, a chip or the master's compass; GYR
+ * without an attitude. Not GYRO ALIGN (the pilot ends it), GPS TRACK SLOW (a fix, on the ground) nor MAG INVALID (a disturbed
  * stretch, held 1 s): both show "---" and come back by themselves */
 bool RB02_HeadingSource_Inop(RB02_HeadingReason reason);
 

@@ -70,18 +70,38 @@ void RB02_HeadingSource_WithoutGps(RB02_HeadingSource *s)
         s->mode = s->magBuilt ? RB02_HDG_SRC_MAG : RB02_HDG_SRC_GYR;
 }
 
+void RB02_HeadingSource_GyroState(RB02_HeadingSource *s, bool valid)
+{
+    s->gyroValid = valid;
+    if (valid)
+    {
+        s->gyroSeen = true;
+        return;
+    }
+    if (s->gyroSeen)
+        s->gyroLost = true;
+    /* The aircraft can turn before the gyro is back: what is shown now aligns nothing then */
+    s->haveLastShown = false;
+}
+
 static void enter_gyro(RB02_HeadingSource *s, const RB02_HeadingInputs *in)
 {
     s->mode = RB02_HDG_SRC_GYR;
+    if (!s->gyroValid)
+        s->gyroLost = true;
     /* Continue from what the pilot was looking at: no jump */
-    if (s->haveLastShown)
+    else if (s->haveLastShown)
+    {
         s->gyroCorrection = wrap180(lroundf((float)s->lastShown - in->gyroYaw));
+        s->gyroLost = false;
+    }
 }
 
 bool RB02_HeadingSource_Set(RB02_HeadingSource *s, const RB02_HeadingInputs *in, RB02_HeadingSourceMode mode)
 {
     if ((mode == RB02_HDG_SRC_MAG && !s->magBuilt) || (mode == RB02_HDG_SRC_TRK && s->noGps))
         return false;
+    RB02_HeadingSource_GyroState(s, in->gyroValid);
     s->chosen = true;
     if (mode == RB02_HDG_SRC_GYR && s->mode != RB02_HDG_SRC_GYR)
         enter_gyro(s, in);
@@ -114,8 +134,9 @@ RB02_HeadingSourceMode RB02_HeadingSource_Cycle(RB02_HeadingSource *s, const RB0
 
 bool RB02_HeadingSource_Nudge(RB02_HeadingSource *s, int16_t delta)
 {
-    if (s->mode != RB02_HDG_SRC_GYR)
+    if (s->mode != RB02_HDG_SRC_GYR || !s->gyroValid)
         return false;
+    s->gyroLost = false;
     s->gyroCorrection = wrap180((long)s->gyroCorrection + delta);
     return true;
 }
@@ -144,6 +165,7 @@ RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_
 {
     RB02_HeadingDisplay d = {0};
     d.reason = RB02_HDG_OK;
+    RB02_HeadingSource_GyroState(s, in->gyroValid);
     if (!s->chosen && s->magBuilt && s->mode != RB02_HDG_SRC_MAG)
     {
         int16_t h;
@@ -168,16 +190,25 @@ RB02_HeadingDisplay RB02_HeadingSource_Update(RB02_HeadingSource *s, const RB02_
         {
             d.heading = wrap360(lroundf(in->gpsTrack));
             /* Keep the gyro aligned to the track, as the screen always did */
-            s->gyroCorrection = wrap180(lroundf(in->gpsTrack - in->gyroYaw));
+            if (s->gyroValid)
+            {
+                s->gyroCorrection = wrap180(lroundf(in->gpsTrack - in->gyroYaw));
+                s->gyroLost = false;
+            }
         }
         break;
     case RB02_HDG_SRC_GYR:
     default:
-        d.heading = gyro_heading(s, in);
+        if (!s->gyroValid)
+            d.reason = RB02_HDG_GYR_NO_DATA;
+        else if (s->gyroLost)
+            d.reason = RB02_HDG_GYR_ALIGN;
+        else
+            d.heading = gyro_heading(s, in);
         break;
     }
     d.valid = (d.reason == RB02_HDG_OK);
-    if (d.valid)
+    if (d.valid && s->gyroValid)
     {
         s->lastShown = d.heading;
         s->haveLastShown = true;
@@ -208,6 +239,7 @@ bool RB02_HeadingSource_Inop(RB02_HeadingReason reason)
     case RB02_HDG_MAG_NOT_CAL:
     case RB02_HDG_MAG_NO_CHIP:
     case RB02_HDG_MAG_NO_DATA:
+    case RB02_HDG_GYR_NO_DATA:
         return true;
     default:
         return false;
@@ -230,6 +262,10 @@ const char *RB02_HeadingSource_Label(RB02_HeadingSourceMode mode, RB02_HeadingRe
         return "GPS TRACK NO FIX";
     case RB02_HDG_TRK_SLOW:
         return "GPS TRACK SLOW";
+    case RB02_HDG_GYR_NO_DATA:
+        return "GYRO NO DATA";
+    case RB02_HDG_GYR_ALIGN:
+        return "GYRO ALIGN";
     case RB02_HDG_OK:
     default:
         break;

@@ -1855,6 +1855,7 @@ static RB02_HeadingInputs good_inputs(void)
         .gpsSpeedKmh = 180,
         .gpsTrack = 123.2f,
         .gyroYaw = 37.4f,
+        .gyroValid = true,
     };
     return in;
 }
@@ -2252,6 +2253,7 @@ static void test_heading_source_inop(void)
     RB02_HeadingInputs in = {0};
     in.magChipPresent = true;
     in.gyroYaw = 10.0f;
+    in.gyroValid = true;
     RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_MAG, true);
 
     /* MAG, not calibrated: INOP even with a GPS fix */
@@ -2296,13 +2298,168 @@ static void test_heading_source_inop(void)
     d = RB02_HeadingSource_Update(&s, &in);
     TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
 
-    /* GYRO: never, whatever the GPS and MAG */
+    /* GYRO: not for the GPS or MAG, only without an attitude (#185) */
     RB02_HeadingSource_Cycle(&s, &in);
     TEST_ASSERT_EQUAL(RB02_HDG_SRC_GYR, s.mode);
     in.gpsValid = false;
     in.magCalibrated = false;
     d = RB02_HeadingSource_Update(&s, &in);
     TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
+    in.gyroValid = false;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_FALSE(d.valid);
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Inop(d.reason));
+    /* Back, not aligned: "---" and no INOP, the pilot can end it */
+    in.gyroValid = true;
+    d = RB02_HeadingSource_Update(&s, &in);
+    TEST_ASSERT_FALSE(d.valid);
+    TEST_ASSERT_FALSE(RB02_HeadingSource_Inop(d.reason));
+}
+
+/* ---- #185: GYRO and an attitude sensor that stops ---- */
+
+/* On GYRO, aligned to the track of 123 */
+static RB02_HeadingSource on_gyro(const RB02_HeadingInputs *in)
+{
+    RB02_HeadingSource s;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_TRK, true);
+    expect_display(&s, in, true, 123, "GPS TRACK");
+    RB02_HeadingSource_Cycle(&s, in);
+    expect_display(&s, in, true, 123, "GYRO");
+    return s;
+}
+
+static void test_gyro_heading_is_lost_with_the_attitude(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    RB02_HeadingSource s = on_gyro(&in);
+    in.gyroValid = false;
+    for (int i = 0; i < 50; i++)
+        expect_display(&s, &in, false, 0, "GYRO NO DATA");
+    /* The sensor is back and the aircraft has turned: nobody knows how much */
+    in.gyroValid = true;
+    for (int i = 0; i < 50; i++)
+        expect_display(&s, &in, false, 0, "GYRO ALIGN");
+}
+
+/* The page is updated only while it is open */
+static void test_gyro_heading_lost_while_another_page_was_open(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    RB02_HeadingSource s = on_gyro(&in);
+    RB02_HeadingSource_GyroState(&s, false);
+    RB02_HeadingSource_GyroState(&s, true);
+    expect_display(&s, &in, false, 0, "GYRO ALIGN");
+}
+
+static void test_gyro_heading_aligned_by_touch(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    RB02_HeadingSource s = on_gyro(&in);
+    in.gyroValid = false;
+    expect_display(&s, &in, false, 0, "GYRO NO DATA");
+    /* Nothing to align yet: the touch does nothing */
+    TEST_ASSERT_FALSE(RB02_HeadingSource_Nudge(&s, RB02_HDG_GYR_STEP));
+    in.gyroValid = true;
+    expect_display(&s, &in, false, 0, "GYRO ALIGN");
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Nudge(&s, RB02_HDG_GYR_STEP));
+    expect_display(&s, &in, true, 133, "GYRO");
+    in.gyroYaw += 20.0f;
+    expect_display(&s, &in, true, 153, "GYRO");
+}
+
+static void test_gyro_heading_aligned_by_the_track_and_by_mag(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    RB02_HeadingSource s = on_gyro(&in);
+    in.gyroValid = false;
+    expect_display(&s, &in, false, 0, "GYRO NO DATA");
+    in.gyroValid = true;
+    in.gpsTrack = 200.0f;
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Set(&s, &in, RB02_HDG_SRC_TRK));
+    expect_display(&s, &in, true, 200, "GPS TRACK");
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Set(&s, &in, RB02_HDG_SRC_GYR));
+    expect_display(&s, &in, true, 200, "GYRO");
+
+    in.gyroValid = false;
+    expect_display(&s, &in, false, 0, "GYRO NO DATA");
+    in.gyroValid = true;
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Set(&s, &in, RB02_HDG_SRC_MAG));
+    expect_display(&s, &in, true, 250, "MAG");
+    TEST_ASSERT_TRUE(RB02_HeadingSource_Set(&s, &in, RB02_HDG_SRC_GYR));
+    expect_display(&s, &in, true, 250, "GYRO");
+}
+
+/* Once round the sources with none that gives a heading: what the card showed
+ * before the loss aligns nothing */
+static void test_gyro_heading_is_not_aligned_by_an_old_value(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    in.magValid = false;
+    RB02_HeadingSource s = on_gyro(&in);
+    in.gyroValid = false;
+    in.gpsValid = false;
+    expect_display(&s, &in, false, 0, "GYRO NO DATA");
+    in.gyroValid = true;
+    RB02_HeadingSource_Cycle(&s, &in);
+    expect_display(&s, &in, false, 0, "MAG INVALID");
+    RB02_HeadingSource_Cycle(&s, &in);
+    expect_display(&s, &in, false, 0, "GPS TRACK NO FIX");
+    RB02_HeadingSource_Cycle(&s, &in);
+    expect_display(&s, &in, false, 0, "GYRO ALIGN");
+    /* Nor does one that MAG gave while the sensor was still out */
+    in.gyroValid = false;
+    in.magValid = true;
+    RB02_HeadingSource_Cycle(&s, &in);
+    expect_display(&s, &in, true, 250, "MAG");
+    RB02_HeadingSource_Cycle(&s, &in);
+    in.gyroValid = true;
+    expect_display(&s, &in, false, 0, "GPS TRACK NO FIX");
+    RB02_HeadingSource_Cycle(&s, &in);
+    expect_display(&s, &in, false, 0, "GYRO ALIGN");
+}
+
+static void test_gyro_chosen_while_the_attitude_is_out(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    in.gyroValid = false;
+    RB02_HeadingSource s;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_MAG, true);
+    expect_display(&s, &in, true, 250, "MAG");
+    RB02_HeadingSource_Set(&s, &in, RB02_HDG_SRC_GYR);
+    expect_display(&s, &in, false, 0, "GYRO NO DATA");
+    in.gyroValid = true;
+    expect_display(&s, &in, false, 0, "GYRO ALIGN");
+}
+
+/* MAG and the track do not need the IMU; the gyro follows the track again only
+ * when it is back */
+static void test_mag_and_track_without_the_attitude(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    RB02_HeadingSource s;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_MAG, true);
+    in.gyroValid = false;
+    expect_display(&s, &in, true, 250, "MAG");
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_TRK, true);
+    s.gyroCorrection = 77;
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+    TEST_ASSERT_EQUAL_INT16(77, s.gyroCorrection);
+    in.gyroValid = true;
+    expect_display(&s, &in, true, 123, "GPS TRACK");
+    TEST_ASSERT_EQUAL_INT16(86, s.gyroCorrection);
+}
+
+/* GYRO stored, at power-on: INOP until the attitude is there, then as before */
+static void test_gyro_heading_at_power_on(void)
+{
+    RB02_HeadingInputs in = good_inputs();
+    RB02_HeadingSource s;
+    RB02_HeadingSource_Init(&s, true, RB02_HDG_SRC_GYR, true);
+    in.gyroValid = false;
+    expect_display(&s, &in, false, 0, "GYRO NO DATA");
+    in.gyroValid = true;
+    expect_display(&s, &in, true, 37, "GYRO");
 }
 
 /* Settings -> Compass filtering: 0 none, N alpha 1/(N+1); a unit that never set it keeps the old smoothing */
@@ -2985,6 +3142,14 @@ int main(void)
     RUN_TEST(test_compass_settings_round_trip_through_nvs);
     RUN_TEST(test_compass_filter_setting);
     RUN_TEST(test_heading_source_inop);
+    RUN_TEST(test_gyro_heading_is_lost_with_the_attitude);
+    RUN_TEST(test_gyro_heading_lost_while_another_page_was_open);
+    RUN_TEST(test_gyro_heading_aligned_by_touch);
+    RUN_TEST(test_gyro_heading_aligned_by_the_track_and_by_mag);
+    RUN_TEST(test_gyro_heading_is_not_aligned_by_an_old_value);
+    RUN_TEST(test_gyro_chosen_while_the_attitude_is_out);
+    RUN_TEST(test_mag_and_track_without_the_attitude);
+    RUN_TEST(test_gyro_heading_at_power_on);
     /* drivers */
     RUN_TEST(test_qmc5883p_probe_reads_only_and_checks_the_id);
     RUN_TEST(test_qmc5883p_init_and_read);
