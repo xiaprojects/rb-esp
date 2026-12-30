@@ -760,14 +760,14 @@ void test_rbair_carries_the_pitot_air_speed(void)
 /* ---- what the master sends on each tick -------------------------------------- */
 
 /* rb_increase_lvgl_tick() runs at 10 Hz: count the sentences over one second */
-static void count_master_sentences(uint32_t firstTick, uint8_t attitudeOperative, uint8_t barometerOperative,
-                                   int *rbatt, int *rbair)
+static void count_master_sentences(uint32_t firstTick, uint8_t attitudeOperative, uint8_t gpsOperative,
+                                   uint8_t barometerOperative, int *rbatt, int *rbair)
 {
     *rbatt = 0;
     *rbair = 0;
     for (uint32_t tick = firstTick; tick < firstTick + 10; tick++)
     {
-        uint8_t send = RB09_Master_SentencesFor(tick, attitudeOperative, barometerOperative);
+        uint8_t send = RB09_Master_SentencesFor(tick, attitudeOperative, gpsOperative, barometerOperative);
         if (send & RB09_MASTER_SEND_RBATT)
             (*rbatt)++;
         if (send & RB09_MASTER_SEND_RBAIR)
@@ -778,10 +778,10 @@ static void count_master_sentences(uint32_t firstTick, uint8_t attitudeOperative
 void test_master_sends_rbatt_at_10hz_and_rbair_at_2hz(void)
 {
     int rbatt, rbair;
-    count_master_sentences(0, 1, 1, &rbatt, &rbair);
+    count_master_sentences(0, 1, 1, 1, &rbatt, &rbair);
     TEST_ASSERT_EQUAL_INT(10, rbatt);
     TEST_ASSERT_EQUAL_INT(2, rbair);
-    count_master_sentences(12345, 1, 1, &rbatt, &rbair);
+    count_master_sentences(12345, 1, 1, 1, &rbatt, &rbair);
     TEST_ASSERT_EQUAL_INT(10, rbatt);
     TEST_ASSERT_EQUAL_INT(2, rbair);
 }
@@ -790,11 +790,11 @@ void test_master_sends_rbatt_at_10hz_and_rbair_at_2hz(void)
  * two stays well inside the RB-09 timeout and RB-01's 2 s */
 void test_master_rbair_gap_is_half_a_second(void)
 {
-    TEST_ASSERT_BITS_HIGH(RB09_MASTER_SEND_RBAIR, RB09_Master_SentencesFor(0, 1, 1));
+    TEST_ASSERT_BITS_HIGH(RB09_MASTER_SEND_RBAIR, RB09_Master_SentencesFor(0, 1, 1, 1));
     uint32_t last = 0;
     for (uint32_t tick = 1; tick < 100; tick++)
     {
-        if (RB09_Master_SentencesFor(tick, 1, 1) & RB09_MASTER_SEND_RBAIR)
+        if (RB09_Master_SentencesFor(tick, 1, 1, 1) & RB09_MASTER_SEND_RBAIR)
         {
             TEST_ASSERT_EQUAL_UINT32(5, tick - last);
             last = tick;
@@ -803,13 +803,40 @@ void test_master_rbair_gap_is_half_a_second(void)
     TEST_ASSERT_TRUE(5 * 100000LL < RB09_SLAVE_AIR_TIMEOUT_US);
 }
 
+/* #177 Without the GPS the attitude is wrong in a turn, and the attitude pages of the master are INOP: the
+ * reader must not go on with it. The air data still goes out. */
+void test_master_without_gps_sends_no_rbatt(void)
+{
+    int rbatt, rbair;
+    count_master_sentences(0, 1, 0, 1, &rbatt, &rbair);
+    TEST_ASSERT_EQUAL_INT(0, rbatt);
+    TEST_ASSERT_EQUAL_INT(2, rbair);
+}
+
+/* #177 The same 5 s as RB02_GPS_CheckTimeout(), and no fix is no GPS */
+void test_master_gps_operative(void)
+{
+    const int64_t s = 1000000, now = 100 * s;
+    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(1, now, now, now));
+    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(2, now - 5 * s, now - 5 * s, now));
+    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(2, now - 5 * s - 1, now - 5 * s - 1, now));
+    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(0, now, now, now));
+    /* power on: GPSLastSpeedKmhReceivedTick starts at -20 s */
+    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(1, -20 * s, -20 * s, 0));
+    /* a page that only holds the bytes: the receiver talks, or it stopped */
+    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(1, now - 60 * s, now - s, now));
+    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(1, now - 60 * s, now - 6 * s, now));
+    /* back on a page that reads it: the held bytes are old */
+    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(1, now, now - 60 * s, now));
+}
+
 /* No IMU (ESP32-S3-Touch-LCD-4) or before the boot calibration: no $RBATT at
  * all, where it used to send roll 0 / pitch 0 that RB-01 took as level flight.
  * The air data still goes out. */
 void test_master_attitude_inop_sends_no_rbatt(void)
 {
     int rbatt, rbair;
-    count_master_sentences(0, 0, 1, &rbatt, &rbair);
+    count_master_sentences(0, 0, 1, 1, &rbatt, &rbair);
     TEST_ASSERT_EQUAL_INT(0, rbatt);
     TEST_ASSERT_EQUAL_INT(2, rbair);
 }
@@ -817,10 +844,10 @@ void test_master_attitude_inop_sends_no_rbatt(void)
 void test_master_barometer_inop_sends_no_rbair(void)
 {
     int rbatt, rbair;
-    count_master_sentences(0, 1, 0, &rbatt, &rbair);
+    count_master_sentences(0, 1, 1, 0, &rbatt, &rbair);
     TEST_ASSERT_EQUAL_INT(10, rbatt);
     TEST_ASSERT_EQUAL_INT(0, rbair);
-    count_master_sentences(0, 0, 0, &rbatt, &rbair);
+    count_master_sentences(0, 0, 1, 0, &rbatt, &rbair);
     TEST_ASSERT_EQUAL_INT(0, rbatt);
     TEST_ASSERT_EQUAL_INT(0, rbair);
 }
@@ -1599,6 +1626,8 @@ int main(void)
     RUN_TEST(test_master_sends_rbatt_at_10hz_and_rbair_at_2hz);
     RUN_TEST(test_master_rbair_gap_is_half_a_second);
     RUN_TEST(test_master_attitude_inop_sends_no_rbatt);
+    RUN_TEST(test_master_without_gps_sends_no_rbatt);
+    RUN_TEST(test_master_gps_operative);
     RUN_TEST(test_master_barometer_inop_sends_no_rbair);
     RUN_TEST(test_checksum_mismatch_is_rejected);
     RUN_TEST(test_checksum_is_mandatory);

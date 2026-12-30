@@ -257,7 +257,7 @@ reference, and do not copy from it.
 | `RB02_SharedSettings.c/.h` | settings that a button and a command share. A new speed dial (`ARC`) waits here for the next power-on: the needle uses `degreeStart` ... `speedRed` at once, but the dial is drawn once |
 | `RB05_FlarmParser.c/.h` | `$PFLAA`/`$PFLAU` parser, traffic store, stream reassembly |
 | `RB05_Traffic.c`, `RB05_Radar.c` | traffic list and radar screens |
-| `RB09_Slave.c/.h` | RB-09 remote display: `$RBATT`/`$RBAIR` from USB in place of the local IMU and barometer; `RB09_Slave_FormatAir()`, the master's `$RBAIR`, is in every build. `RB09_Remote_ParseCompass()` reads the master's compass (`$RBATT` 13-16) on every `RB_ENABLE_REMOTE_MAG` build (RB-09, and TRK + USB NMEA): the TRK screen's MAG when no local chip answers |
+| `RB09_Slave.c/.h` | RB-09 remote display: `$RBATT`/`$RBAIR` from USB in place of the local IMU and barometer; a master without GPS for 5 s sends no `$RBATT` (#177, `RB09_Master_GpsOperative()`); `RB09_Slave_FormatAir()`, the master's `$RBAIR`, is in every build. `RB09_Remote_ParseCompass()` reads the master's compass (`$RBATT` 13-16) on every `RB_ENABLE_REMOTE_MAG` build (RB-09, and TRK + USB NMEA): the TRK screen's MAG when no local chip answers |
 | `madgwick.c/.h` | IMU attitude filter |
 | `RB02_AttitudeSnapshot.c/.h` | the attitude as one consistent set between tasks |
 | `RB02_AttitudeMath.c/.h` | pure attitude math around it: aviation Euler angles, output smoothing, GPS compensation, accelerometer trust against load, gyro calibration windows; the driver loop is in `QMI8658.c` |

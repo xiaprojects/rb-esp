@@ -3164,7 +3164,17 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   if(singletonConfig()->settingsEnableNMEAOutput != 0){
     // 1.7.4 $RBATT only while the attitude is operative, $RBAIR at 2 Hz, see RB09_Master_SentencesFor()
     static uint32_t nmeaOutputTick = 0;
-    uint8_t nmeaOutputSend = RB09_Master_SentencesFor(nmeaOutputTick++, Operative_Attitude, Operative_BMP280);
+    // 1.7.5 #177 No $RBATT when the attitude pages here are INOP for the GPS
+    uint8_t gpsForAttitude = 1;
+#if defined(RB_ENABLE_GPS) && !defined(RB_ENABLE_SLAVE_DEVICE)
+    int64_t gpsBytesAt = GPSLastSpeedKmhReceivedTick;
+#if defined(RB_ENABLE_UART) && defined(RB_ENABLE_NAV)
+    if (nmeaHeldAt > 0)
+      gpsBytesAt = nmeaHeldAt;
+#endif
+    gpsForAttitude = RB09_Master_GpsOperative(Operative_GPS, GPSLastSpeedKmhReceivedTick, gpsBytesAt, esp_timer_get_time());
+#endif
+    uint8_t nmeaOutputSend = RB09_Master_SentencesFor(nmeaOutputTick++, Operative_Attitude, gpsForAttitude, Operative_BMP280);
     char buf[180];
     if (nmeaOutputSend & RB09_MASTER_SEND_RBATT)
     {
