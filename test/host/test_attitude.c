@@ -956,6 +956,43 @@ void test_replay_wingover_follows_the_g5(void)
     TEST_ASSERT_TRUE_MESSAGE(after < 10.0f, "within 10 degrees of the G5 after it");
 }
 
+/* ---- The pitch ladder of the attitude page ---------------------------------- */
+/* What the aircraft symbol, at 0,0, reads on the ladder: the point of the ladder under it */
+static void ladder_read_at_the_symbol(float pitch, float roll, float *read, float *aside)
+{
+    float ox, oy, ax, ay, bx, by;
+    RB02_Att_LadderPoint(pitch, roll, 0, 0, &ox, &oy);
+    RB02_Att_LadderPoint(pitch, roll, 1, 0, &ax, &ay);
+    RB02_Att_LadderPoint(pitch, roll, 0, -1, &bx, &by); /* one pixel up the ladder */
+    *aside = -(ox * (ax - ox) + oy * (ay - oy));
+    *read = -(ox * (bx - ox) + oy * (by - oy)) / RB02_ATT_LADDER_PIXELS_PER_DEGREE;
+}
+
+void test_ladder_reads_the_pitch_at_every_bank(void)
+{
+    for (int pitch = -30; pitch <= 30; pitch += 10)
+        for (int roll = -180; roll <= 180; roll += 15)
+        {
+            float read, aside;
+            ladder_read_at_the_symbol(pitch, roll, &read, &aside);
+            TEST_ASSERT_FLOAT_WITHIN(0.01f, pitch, read);
+            TEST_ASSERT_FLOAT_WITHIN(0.01f, 0, aside);
+        }
+}
+
+/* Right wing down: the horizon goes up on the right. Nose up: it is below the symbol, inverted above it */
+void test_ladder_turns_with_the_horizon(void)
+{
+    float x, y;
+    RB02_Att_LadderPoint(0, 30, 100, 0, &x, &y);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 86.60f, x);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, -50, y);
+    RB02_Att_LadderPoint(10, 0, 0, 0, &x, &y);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 40, y);
+    RB02_Att_LadderPoint(10, 180, 0, 0, &x, &y);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, -40, y);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -998,5 +1035,7 @@ int main(void)
     RUN_TEST(test_imu_absent_is_never_valid);
     RUN_TEST(test_replay_slow_roll_goes_inverted_without_pitch_beyond_90);
     RUN_TEST(test_replay_wingover_follows_the_g5);
+    RUN_TEST(test_ladder_reads_the_pitch_at_every_bank);
+    RUN_TEST(test_ladder_turns_with_the_horizon);
     return UNITY_END();
 }

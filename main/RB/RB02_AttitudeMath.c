@@ -39,6 +39,15 @@ void RB02_Att_EulerAviation(const float q[4], float *pitch, float *roll, float *
     *yaw = atan2f(2.0f * (w * z - x * y), 1.0f - 2.0f * (x * x + z * z)) * RB02_ATT_RAD2DEG;
 }
 
+void RB02_Att_LadderPoint(float pitch, float roll, float alongLine, float below, float *x, float *y)
+{
+    // The horizon is turned by -roll on the screen, where y is down
+    const float s = sinf(roll / RB02_ATT_RAD2DEG), c = cosf(roll / RB02_ATT_RAD2DEG);
+    const float down = below + pitch * RB02_ATT_LADDER_PIXELS_PER_DEGREE;
+    *x = alongLine * c + down * s;
+    *y = down * c - alongLine * s;
+}
+
 void RB02_Att_SmoothQuaternion(float qf[4], const float q[4], float factor)
 {
     float dot = qf[0] * q[0] + qf[1] * q[1] + qf[2] * q[2] + qf[3] * q[3];
