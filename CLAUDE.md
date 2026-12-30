@@ -84,6 +84,11 @@ e.g. `RB-02-TOUCH-30hz-GPS-2.8`. Display is 1.7 / 1.8 / 2.1 / 2.8 / 3.5 / 4.0. F
 `GPS`, `MAP`, `EMS`, `TRAFFIC`, `USB`, `BT`, `AAT`, `SPD`, `TRK`, `TRN`, `ALD`, `GMT`,
 `LIGHT`, `MAG` (standalone compass, no GPS), and `*DIAG` / `DEBUG` for diagnostic builds.
 
+The `RB-<line>` of a template is its `RB_PRODUCT_LINE`; the 12 `RB-02-*TRAFFIC*` templates are product 5, a known
+exception. A new variant goes into both `BuildMachine-2.0.sh` and `.bat`, under the same name. A release tag is `N.N.N` with
+one digit in each part (after `1.7.9` comes `1.8.0`): RB-01 compares `1.7.4` as 174, and the scripts refuse `1.7.10`.
+`test_variant_names` checks all of this.
+
 Pick a representative set when verifying a change, not just one — the `#ifdef` paths differ
 a lot. A change touching GPS parsing needs a `GPS` template; one touching the radar needs a
 `TRAFFIC` template. ESP-IDF is often installed by Espressif's EIM installer under
@@ -113,7 +118,7 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 20 suites (21 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 21 suites (22 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the

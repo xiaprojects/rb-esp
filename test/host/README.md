@@ -17,13 +17,14 @@ ctest --test-dir build/host-tests --output-on-failure
 
 Individual suites are plain executables: `./build/host-tests/test_ec11`.
 
-Requirements: CMake ≥ 3.16 and a C compiler with GNU extensions (`-std=gnu17`,
+Requirements: CMake ≥ 3.16, Python 3 and a C compiler with GNU extensions (`-std=gnu17`,
 the same dialect ESP-IDF uses).
 
 ## What is covered
 
 | Suite | Firmware source | Subject |
 |---|---|---|
+| `test_variant_names` | `BuildMachine-2.0.sh`, `.bat`, the templates | Python 3, no C: both scripts build the same images, each name once, every template exists and carries its `RB_PRODUCT_LINE`; a release `N.N.N` with a part above 9 is refused. The known wrong names are listed in it |
 | `test_madgwick`   | `RB/madgwick.c`          | IMU attitude filter: convergence, gyro integration, invariants |
 | `test_attitude`   | `RB/RB02_AttitudeMath.c`, `QMI8658/QMI8658.c`, `RB/madgwick.c` | Euler angles, output smoothing, GPS compensation, accelerometer trust, gyro calibration; the QMI8658 driver on a fake sensor, also one that fails, freezes, loses its power and recovers (#158); replays of the 2026-12-12 flight against the G5 |
 | `test_bmp280`     | `BMP280/BMP280.c`        | A barometer that stops answering gives the INOP, not an altitude |

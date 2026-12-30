@@ -7,6 +7,13 @@ if "%VERSION%"=="" (
   for /f "tokens=1-4 delims=/ " %%a in ('date /t') do set VERSION=%%a-%%b-%%c
 )
 
+rem A release is N.N.N with one digit in each part: RB-01 compares 1.7.4 as 174
+echo %VERSION%| findstr /r /x "[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" >nul || goto :version_ok
+echo %VERSION%| findstr /r /x "[0-9]\.[0-9]\.[0-9]" >nul && goto :version_ok
+echo [ERROR] Release %VERSION%: each part must be one digit, 0 to 9, because RB-01 compares 1.7.4 as 174. After x.y.9 comes x.(y+1).0
+exit /b 1
+:version_ok
+
 set "OUTDIR=build\RB-%VERSION%"
 if not exist "%OUTDIR%" md "%OUTDIR%"
 
@@ -136,7 +143,7 @@ for %%P in (18 19 20) do (
   call :build NONTOUCH-30hz-GPS-2.8-TRN "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
 
   call :build NONTOUCH-30hz-GPSDIAG-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
-  call :build TOUCH-30hz-GPDIAG-2.1 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
+  call :build TOUCH-30hz-GPSDIAG-2.1 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
   call :build TOUCH-30hz-GPSDIAG-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
 
   call :build NONTOUCH-30hz-TRAFFICDIAG-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-05-" app %%P

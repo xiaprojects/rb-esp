@@ -8,7 +8,7 @@ common to all projects are in the [RB-Avionics tutorial](https://github.com/xiap
 
 ## Development box
 
-**Needs:** a C compiler and CMake for the tests. ESP-IDF 5.5.5 for the firmware.
+**Needs:** a C compiler, CMake and Python 3 for the tests. ESP-IDF 5.5.5 for the firmware.
 
 **Host tests**, without ESP-IDF. Run them with sanitizers too: some faults show only there.
 
