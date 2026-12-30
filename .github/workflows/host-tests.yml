@@ -10,11 +10,13 @@ on:
     paths:
       - 'main/**'
       - 'test/host/**'
+      - 'BuildMachine*'
       - '.github/workflows/host-tests.yml'
   pull_request:
     paths:
       - 'main/**'
       - 'test/host/**'
+      - 'BuildMachine*'
       - '.github/workflows/host-tests.yml'
   workflow_dispatch:
 

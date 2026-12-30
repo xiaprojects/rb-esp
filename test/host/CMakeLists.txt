@@ -104,6 +104,10 @@ function(rb_add_test name)
 endfunction()
 
 # ---- Test suites --------------------------------------------------------------
+# The names of the variants in BuildMachine-2.0.sh / .bat and the release versions they accept: no C in it
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME test_variant_names COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_variant_names.py")
+
 rb_add_test(test_madgwick   "${RB_MAIN}/RB/madgwick.c")
 
 # Attitude: the pure math, and the QMI8658 driver on a fake sensor behind the
