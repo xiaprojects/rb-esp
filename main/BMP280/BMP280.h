@@ -28,7 +28,15 @@
  *
 */
 
+#include <stdint.h>
+
 void BMP280_Init(void);
 void Get_BMP280(void);
+/* 1.7.5 #187 An altitude not renewed for this long is INOP. The driver reads once a second, and one
+ * I2C transaction can take 1 s */
+#define BMP280_MAX_AGE_MS 4000
+/* 1 while the last reading was good and is not too old. For the display task: the driver task may be the one
+ * that is blocked */
+uint8_t BMP280_AltitudeValid(void);
 void bmp280Setup();
 void bmp280readCalibration();

@@ -27,7 +27,7 @@ the same dialect ESP-IDF uses).
 | `test_variant_names` | `BuildMachine-2.0.sh`, `.bat`, the templates | Python 3, no C: both scripts build the same images, each name once, every template exists and carries its `RB_PRODUCT_LINE`; a release `N.N.N` with a part above 9 is refused. The known wrong names are listed in it |
 | `test_madgwick`   | `RB/madgwick.c`          | IMU attitude filter: convergence, gyro integration, invariants |
 | `test_attitude`   | `RB/RB02_AttitudeMath.c`, `QMI8658/QMI8658.c`, `RB/madgwick.c` | Euler angles, output smoothing, GPS compensation, accelerometer trust, gyro calibration; the QMI8658 driver on a fake sensor, also one that fails, freezes, loses its power and recovers (#158); replays of the 2026-12-12 flight against the G5 |
-| `test_bmp280`     | `BMP280/BMP280.c`        | A barometer that stops answering gives the INOP, not an altitude |
+| `test_bmp280`     | `BMP280/BMP280.c`        | A barometer that stops answering, or that nobody reads any more, gives the INOP, not an altitude |
 | `test_guihelpers` | `RB/RB02_GUIHelpers.c`   | NMEA coordinate/checksum helpers, QNH suggestion, model string |
 | `test_ems_parser` | `RB/RB04_NMEA_Parser.c`  | `$RBEMS` / `$RBCYL` engine-monitor sentence parser |
 | `test_slave`      | `RB/RB09_Slave.c`        | RB-09 remote display: `$RBATT` / `$RBAIR` parser, the loop that feeds the instruments and raises the INOP when the link goes stale, the RB-02 `$RBAIR` sender round-tripped through both, and the master's compass (`$RBATT` fields 13-16, `RB09_Remote_ParseCompass()`) against RB-01's goldens |
