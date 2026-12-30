@@ -49,17 +49,17 @@ Nothing here was tried on a device for this document.
 | RB02-FHA-ATT-3 | GPS with one position a second, long turn | Error up to **4.6 degrees** in a 180 degree turn in one minute at 156 kt. With two or more a second: under 1 | Minor to major | Nothing: the page does not know the rate | A minimum GPS rate in the manual, or #176 | S |
 | RB02-FHA-ATT-4 | No GPS | A coordinated turn is shown as level: 23 degrees wrong | Minor, because INOP is shown | INOP on the attitude page | See ATT-1: the horizon stays drawn | S |
 | RB02-FHA-ATT-5 | GPS position data wrong but accepted | Wrong bank or pitch | Major | Correction limited to 1.5 g along and 2 g across the track | The checksum and the "void" status of a sentence are not checked | C; S for the checksum |
-| RB02-FHA-ATT-6 | Power returns in flight, or start while moving | The gyro offset is not measured until a still moment. **An offset of 5 deg/s left in gives an attitude over 60 degrees wrong, without INOP**; 2 deg/s gives 0.2 | Major | The chip's own calibration at start; a window with a changing rate is refused | INOP, or a message, until a calibration is accepted. How large the offset is after the chip's own calibration was not measured | S, C |
+| RB02-FHA-ATT-6 | Power returns in flight, or start while moving | The gyro offset is not measured until a still moment. **An offset of 5 deg/s left in gives an attitude over 60 degrees wrong, without INOP**; 2 deg/s gives 0.2 | Major | The chip's own calibration at start; a window with a changing rate is refused | INOP, or a message, until a calibration is accepted. How large the offset is after the chip's own calibration was not measured. **Decided 2026-12-30:** manual only, no code now; kept as technical debt | S, C |
 | RB02-FHA-ATT-7 | Calibration (start or CAGE) accepted in a steady turn | In a trial at 3 deg/s: attitude right within 0.4 degrees, but **turn rate wrong by 2 to 3 deg/s** (see TRN-2) | Major | Limits on rate and noise | A steady turn below 15 deg/s cannot be told from an offset | S; `docs/gyro-calibration.md` |
 | RB02-FHA-ATT-8 | Aerobatics | Wrong attitude for seconds. On 2026-12-12 pitch was up to 100 degrees from the reference EFIS, with about 35 s of disagreement | Major | Corrected afterwards (#145) and replayed | A recorded flight with the corrected version | F; T `test_replay_wingover_follows_the_g5` |
 | RB02-FHA-ATT-9 | Wrong panel alignment | Constant error in pitch and bank | Major | Shown in the settings | A limit smaller than 64 degrees; a check before flight | C |
 | RB02-FHA-ATT-10 | The pitch ladder does not turn with the horizon | In a bank the ladder reads too little pitch: 10 degrees shows as about **7 at 45 degrees of bank and 5 at 60**. The coloured horizon is right | Major | - | Correction in pull request #180, not merged and not seen on a display at the date of this document | S |
 | RB02-FHA-SPD-1 | Speed lost | Uses the required airspeed indicator | Minor | INOP without pitot and GPS, 5 s after the last `RMC` | RB-01 asks for 2 s | S |
 | RB02-FHA-SPD-2 | Ground speed read as airspeed | Too slow on approach with a tailwind: stall | Major | The speed page says GPS SPEED or AIR SPEED | The coloured arcs stay on a GPS speed. **The attitude page always shows GPS speed, also with a pitot, and says only KT or KMH** | S, C |
-| RB02-FHA-SPD-3 | Speed above the end of the dial | **The needle goes round: at 230 kt on a 200 kt dial it points near 5** | Major | The digits are right | A stop at the end of the dial | S |
+| RB02-FHA-SPD-3 | Speed above the end of the dial | **The needle goes round: at 230 kt on a 200 kt dial it points near 5** | Major | The digits are right | A stop at the end of the dial. **Decided 2026-12-30:** no change. The maintainer accepts it as a feature: the needle goes round, as on a physical instrument. Manual only | S |
 | RB02-FHA-SPD-4 | Pitot blocked, iced or badly zeroed | Wrong airspeed, trusted because it says AIR SPEED | Major | A sensor that stops for 1 s falls back to GPS speed, with the other title; zero above 150 Pa refused | A comparison with GPS speed | T `test_present_sensor_reads_after_its_zero_and_goes_stale`, `test_rezero_in_moving_air_keeps_the_offset`; C |
 | RB02-FHA-ALT-1 | Altitude lost | Uses the required altimeter | Minor | INOP when the barometer does not answer or is out of range | - | T `test_bmp280_that_stops_is_inop_and_the_altitude_stays` |
-| RB02-FHA-ALT-2 | The barometer chip alone loses its power for a moment | **A wrong, constant altitude without INOP until the next power-on**: 5,723 ft with the calibration of the data sheet, 1,657 to 9,275 ft with others | Major | Nothing: the chip answers and the pressure is in range | Detection of the reset value, and a new set-up, as the IMU has | S, with the reset value of the data sheet (A) |
+| RB02-FHA-ALT-2 | The barometer chip alone loses its power for a moment | **A wrong, constant altitude without INOP until the next power-on**: 5,723 ft with the calibration of the data sheet, 1,657 to 9,275 ft with others | Major | Nothing: the chip answers and the pressure is in range | Detection of the reset value, and a new set-up, as the IMU has. Issue #184, open: the plan waits for approval | S, with the reset value of the data sheet (A) |
 | RB02-FHA-ALT-3 | Barometer answers with a constant value, or its task stops | Frozen altitude, vertical speed near zero | Major | Nothing on the altitude pages | An age limit, as for the attitude | C |
 | RB02-FHA-ALT-4 | Wrong QNH | About 27 ft for each hPa | Major | QNH and GPS altitude are on the altimeter pages | The pages do not say if QNH is AUTO or set by the pilot | S, C |
 | RB02-FHA-ALT-5 | AUTO QNH when the real QNH is 10 hPa or more from 1013 | **AUTO never corrects it.** At QNH 1030 the altimeter showed -125 ft with 340 ft from the GPS | Major | The pilot can compare the two altitudes | A first QNH without this limit, or a warning | S; T `test_auto_qnh_leaves_qnh_alone` |
@@ -80,7 +80,7 @@ Nothing here was tried on a device for this document.
 | RB02-FHA-CHK-1 | Checklist lost or cut | Uses the paper one | No safety effect | - | A text over 4,095 characters is cut without a sign | C |
 | RB02-FHA-SET-1 | A setting is changed by a command, a knob or a touch, or lost | As the row of the value concerned | Major | Checksum, ranges, confirmation on USB | No refusal in flight, no message on the screen | C |
 | RB02-FHA-SYS-1 | Whole unit lost or restarts | All pages lost for at least 10 s | Minor | The required instruments | See ATT-6 and ALT-6 for what follows | C |
-| RB02-FHA-SYS-2 | The display task stops | **The whole picture freezes, without INOP**: INOP is drawn by the same task | Major | With the default settings of ESP-IDF, the watchdog only prints a message; it does not see a task that waits | A watchdog on the display task that restarts the unit | C |
+| RB02-FHA-SYS-2 | The display task stops | **The whole picture freezes, without INOP**: INOP is drawn by the same task | Major | With the default settings of ESP-IDF, the watchdog only prints a message; it does not see a task that waits | A watchdog on the display task that restarts the unit. **Decided 2026-12-30:** manual only, no code now; kept as technical debt. Later a running time on the screen, so that the pilot sees that the picture is alive | C |
 | RB02-FHA-SYS-3 | Interference with other equipment | Radio or navigation disturbed | Major | - | EMC test | A |
 
 ## 5. One cause, several values
@@ -100,17 +100,28 @@ Nothing here was tried on a device for this document.
 - The aim that every wrong or frozen value becomes a loss with INOP is **not met**. The clearest gaps: ATT-2, ATT-6, ALT-2, ALT-3, HDG-2, SPD-3, SYS-2. ATT-10 is in work (#180).
 - **No failure rate is known** for the board, the display or the sensors. The limit for a major condition in Class I is 10⁻⁴ per hour (AC 23.1309-1E):
   it cannot be shown today.
-- These gaps are findings, not corrected here. Each needs its own issue.
+- These gaps are findings, not corrected here.
+
+**Decisions of the maintainer, 2026-12-30.** The severities stay proposals.
+
+| Gap | Decision |
+|---|---|
+| ALT-2 | To be corrected: issue #184, the plan waits for approval |
+| ATT-6 | Manual only for now, technical debt. The gap stays open |
+| SPD-3 | Accepted as a feature, as on a physical instrument. Manual only |
+| SYS-2 | Manual only for now, technical debt. Later a running time on the screen. The gap stays open |
+| ATT-2, ALT-3, HDG-2 | Not decided yet |
 
 ## 7. Questions for the maintainer
 
 1. Is **major** right for wrong attitude, altitude, speed and heading under A1 and A2? "Hazardous" would point to level C as soon as A1 or A2 falls.
 2. Is INOP over a horizon that stays drawn enough, or must the horizon go away?
 3. Is 5 s without GPS acceptable for the attitude, with up to 20 degrees of error, or should it be shorter?
-4. Must the attitude be INOP until a gyro calibration is accepted? After a restart in rough air it could then stay INOP for long.
+4. Answered for now (ATT-6): no code. Open for later: must the attitude be INOP until a gyro calibration is accepted? After a restart in rough air it
+   could then stay INOP for long.
 5. Do the pitot and the magnetometer belong to the assessed configuration, or are they left out of the first one?
 6. AUTO QNH: keep it on at each start, and what should it do beyond 10 hPa?
 7. Is a wrong position on the map minor or major?
 8. Which GPS receiver, and how many positions a second, is the assessed one?
 9. Is aerobatic flight inside the assessment, or a limitation in the manual?
-10. Which gaps of section 6 become issues, and in which order? Proposal: ALT-2, ATT-6, HDG-2, SPD-3, SYS-2, ATT-2, ALT-3.
+10. Do the gaps that are left become issues, and in which order? Proposal: HDG-2, ATT-2, ALT-3.
