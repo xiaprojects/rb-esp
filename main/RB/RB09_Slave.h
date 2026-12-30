@@ -67,10 +67,6 @@ int RB09_Slave_FormatAttitude(char *buf, size_t size, const RB09_MasterAttitude 
 #define RB09_MASTER_RBAIR_DIVIDER 5 // 10 Hz tick -> $RBAIR at 2 Hz
 #endif
 uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8_t gpsOperative, uint8_t barometerOperative);
-// 1.7.5 #177 fix: Operative_GPS. sentenceUs: the last $GPRMC. bytesUs: the last bytes of a GPS
-// port that the page shown reads but does not parse; there the last fix known counts (#178).
-#define RB09_MASTER_GPS_TIMEOUT_US 5000000 // as RB02_GPS_TIMEOUT_US
-uint8_t RB09_Master_GpsOperative(uint8_t fix, int64_t sentenceUs, int64_t bytesUs, int64_t nowUs);
 
 #ifdef RB_ENABLE_REMOTE_MAG
 // Bits of RB09_RemoteCompass.present

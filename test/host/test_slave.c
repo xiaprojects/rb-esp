@@ -813,23 +813,6 @@ void test_master_without_gps_sends_no_rbatt(void)
     TEST_ASSERT_EQUAL_INT(2, rbair);
 }
 
-/* #177 The same 5 s as RB02_GPS_CheckTimeout(), and no fix is no GPS */
-void test_master_gps_operative(void)
-{
-    const int64_t s = 1000000, now = 100 * s;
-    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(1, now, now, now));
-    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(2, now - 5 * s, now - 5 * s, now));
-    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(2, now - 5 * s - 1, now - 5 * s - 1, now));
-    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(0, now, now, now));
-    /* power on: GPSLastSpeedKmhReceivedTick starts at -20 s */
-    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(1, -20 * s, -20 * s, 0));
-    /* a page that only holds the bytes: the receiver talks, or it stopped */
-    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(1, now - 60 * s, now - s, now));
-    TEST_ASSERT_FALSE(RB09_Master_GpsOperative(1, now - 60 * s, now - 6 * s, now));
-    /* back on a page that reads it: the held bytes are old */
-    TEST_ASSERT_TRUE(RB09_Master_GpsOperative(1, now, now - 60 * s, now));
-}
-
 /* No IMU (ESP32-S3-Touch-LCD-4) or before the boot calibration: no $RBATT at
  * all, where it used to send roll 0 / pitch 0 that RB-01 took as level flight.
  * The air data still goes out. */
@@ -1627,7 +1610,6 @@ int main(void)
     RUN_TEST(test_master_rbair_gap_is_half_a_second);
     RUN_TEST(test_master_attitude_inop_sends_no_rbatt);
     RUN_TEST(test_master_without_gps_sends_no_rbatt);
-    RUN_TEST(test_master_gps_operative);
     RUN_TEST(test_master_barometer_inop_sends_no_rbair);
     RUN_TEST(test_checksum_mismatch_is_rejected);
     RUN_TEST(test_checksum_is_mandatory);

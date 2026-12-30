@@ -140,7 +140,6 @@ void setUp(void)
     QNH = 1013.0f;
     GPSDT = 0;
     GPSLastSpeedKmhReceivedTick = -20000000; /* RB02.c's initial value */
-    nmeaHeldLen = 0;
     nmeaCarryLen = 0; /* the partial sentence NMEA_ParseBuffer() keeps between reads */
     GPSLastFixMsOfDay = -1; /* UTC of the last fix the compensation used */
     FusionAHRSDeltaTrackFromGPS = 0;
@@ -845,84 +844,32 @@ void test_keys_between_the_sentences_lose_no_fix(void)
     session_len = plain_len;
 }
 
-/* The altimeter is shown for a while: uart_fetch_nav() holds what comes, and the next screen that uses
- * the GPS has the newest fix at once. Whatever size the reads have and wherever the visit ends. */
-void test_the_newest_fix_after_a_screen_without_gps(void)
+/* #178 The turn seen by the GPS reaches the attitude filter, and goes when the receiver stops: kept, it was
+ * a bank in level flight. RB02_GPS_CheckTimeout() runs at each tick */
+void test_the_turn_goes_when_the_gps_stops(void)
 {
-    for (size_t size = 20; size <= 300; size += 7) {
-        setUp();
-        size_t at = 0;
-        for (; at < session_len / 2; at += size) {
-            host_stub_advance_ms(100);
-            NMEA_Hold((const uint8_t *)session + at, (int)size);
-        }
-        TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed); /* nothing is parsed there */
-        /* the last fix whole within the bytes held */
-        int newest = -1, k = 0;
-        for (const char *p = session; (p = strstr(p, "$GNRMC")) != NULL && k < n_truth; p++, k++) {
-            size_t end = (size_t)(p - session) + strcspn(p, "\n") + 1;
-            if (end <= at && (size_t)(p - session) + NMEA_HELD_MAX >= at)
-                newest = k;
-        }
-        NMEA_ParseHeld();
-        TEST_ASSERT_TRUE(newest >= 0);
-        TEST_ASSERT_FLOAT_WITHIN(1e-3f, truth[newest].kmh, gps()->speed);
-        /* the sentence cut at the end of the visit is completed, and every later fix arrives */
-        replay_result_t r = {0, 0};
-        bool seen[64] = {false};
-        for (int f = 0; f <= newest; f++)
-            seen[f] = true;
-        for (; at < session_len; at += size) {
-            read_bytes(session + at, session_len - at < size ? session_len - at : size);
-            observe(seen, &r);
-        }
-        char where[80];
-        snprintf(where, sizeof(where), "reads of %u bytes, newest %d, then %d of %d", (unsigned)size, newest, r.delivered, n_truth);
-        TEST_ASSERT_EQUAL_INT_MESSAGE(n_truth - newest - 1, r.delivered, where);
-        TEST_ASSERT_EQUAL_INT(0, r.flips);
-        TEST_ASSERT_EQUAL_UINT8(truth[n_truth - 1].ss, gps()->tim.second);
+    GPSAccelerationForAttitudeCompensationEnabled = true;
+    for (int k = 0; k < 5; k++) { /* 156 kt, 3 deg/s to the right, gaining speed */
+        char body[96];
+        snprintf(body, sizeof(body), "GPRMC,12000%d.00,A,3000.0000,N,00900.0000,E,%d.0,%d.0,010126,,,A", k, 152 + k, 90 + 3 * k);
+        feed_at_ms(1000 * (uint32_t)(k + 1), nmea(body));
+        feed_at_ms(1000 * (uint32_t)(k + 1), nmea("GPGGA,120000.00,3000.0000,N,00900.0000,E,1,08,1.0,500.0,M,,,,"));
+        RB02_GPS_CheckTimeout();
     }
-}
-
-/* The visit begins and ends in the middle of a sentence, and one read is longer than what is kept */
-void test_a_visit_that_cuts_a_sentence(void)
-{
-    static const char before[] = "$GPRMC,120000.00,A,3000.0000,S,03";
-    static const char after[] = "000.0000,W,50.0,90.0,010126,,,A*00\r\n";
-    static const char next[] = "$GPRMC,120005.00,A,3000.0000,S,03000.0000,W,100.0,90.0,010126,,,A*00\r\n";
-    read_bytes(before, strlen(before));
-    char *big = malloc(3000);
-    memset(big, 'x', 3000);
-    memcpy(big + 3000 - strlen(after), after, strlen(after));
-    NMEA_Hold((const uint8_t *)big, 3000);
-    free(big);
-    TEST_ASSERT_EQUAL_INT(NMEA_HELD_MAX, nmeaHeldLen);
-    TEST_ASSERT_EQUAL_MEMORY(after, nmeaHeld + NMEA_HELD_MAX - strlen(after), strlen(after)); /* the newest */
-    NMEA_ParseHeld();
-    TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed);
-    read_bytes(next, strlen(next));
-    TEST_ASSERT_FLOAT_WITHIN(0.1f, 185.2f, gps()->speed);
-    TEST_ASSERT_EQUAL_UINT8(5, gps()->tim.second);
-    TEST_ASSERT_TRUE(gps()->longitude < 0);
-}
-
-void test_a_receiver_that_stopped_is_not_made_alive(void)
-{
-    static const char fix[] = "$GPRMC,120000.00,A,3000.0000,S,03000.0000,W,100.0,90.0,010126,,,A*00\r\n";
-    NMEA_Hold((const uint8_t *)fix, (int)strlen(fix));
-    host_stub_advance_ms(2100);
-    NMEA_ParseHeld();
-    TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed);
-    host_stub_advance_ms(100);
-    NMEA_ParseHeld(); /* and it is gone */
-    TEST_ASSERT_EQUAL_FLOAT(0, gps()->speed);
-    NMEA_Hold((const uint8_t *)fix, (int)strlen(fix));
-    host_stub_advance_ms(1900);
-    NMEA_ParseHeld();
-    TEST_ASSERT_FLOAT_WITHIN(0.1f, 185.2f, gps()->speed);
-    gps()->speed = 1;
-    NMEA_ParseHeld(); /* once */
-    TEST_ASSERT_EQUAL_FLOAT(1, gps()->speed);
+    const float lateral = GPSLateralYAcceleration, along = GPSAccelerationForAttitudeCompensation;
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.428f, lateral);
+    TEST_ASSERT_TRUE(along > 0.02f);
+    /* the last sentence came at 5 s: kept until 10 s */
+    host_stub_set_time_us(10000000);
+    RB02_GPS_CheckTimeout();
+    TEST_ASSERT_EQUAL_FLOAT(lateral, GPSLateralYAcceleration);
+    TEST_ASSERT_EQUAL_UINT8(1, Operative_GPS);
+    host_stub_set_time_us(10000001);
+    RB02_GPS_CheckTimeout();
+    TEST_ASSERT_EQUAL_FLOAT(0, GPSLateralYAcceleration);
+    TEST_ASSERT_EQUAL_FLOAT(0, GPSAccelerationForAttitudeCompensation);
+    TEST_ASSERT_EQUAL_UINT8(0, Operative_GPS);
+    TEST_ASSERT_FALSE(gps()->valid);
 }
 
 /* RB_Usb.c reads the USB line itself, and no radio may change a screen. Covers: RBP-015-30 */
@@ -1137,9 +1084,7 @@ int main(void)
     RUN_TEST(test_uart_replay_of_whole_bursts_delivers_every_fix);
     RUN_TEST(test_uart_reads_split_across_sentences_deliver_every_fix);
     RUN_TEST(test_keys_between_the_sentences_lose_no_fix);
-    RUN_TEST(test_the_newest_fix_after_a_screen_without_gps);
-    RUN_TEST(test_a_visit_that_cuts_a_sentence);
-    RUN_TEST(test_a_receiver_that_stopped_is_not_made_alive);
+    RUN_TEST(test_the_turn_goes_when_the_gps_stops);
     RUN_TEST(test_keys_only_from_the_gps_port);
 
     rbsim = fixture_lines_load(RB_TEST_DIR "/fixtures/rbsim/rb09.nmea");
