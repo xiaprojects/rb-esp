@@ -45,7 +45,7 @@ Nothing here was tried on a device for this document.
 | ID | Failure condition | Effect on the pilot | Severity | What is there | What is missing | Mark |
 |---|---|---|---|---|---|---|
 | RB02-FHA-ATT-1 | Attitude lost | Uses the required instruments or the horizon outside | Minor | INOP within 1 s when the sensor stops, repeats its data or its task is blocked; back only after 3 s of agreement with gravity | The horizon stays drawn above the INOP banner and can still be followed | T `test_imu_inop_within_1s_with_the_sensor_task_blocked`, `test_imu_repeated_data_is_a_failure`; S |
-| RB02-FHA-ATT-2 | GPS stops in a turn, then the aircraft rolls out | Wrong bank for up to 5 s: **20 degrees** at worst | Major | INOP 5 s after the last `RMC`; the correction then goes to zero | A shorter limit | S; T `test_the_turn_goes_when_the_gps_stops` |
+| RB02-FHA-ATT-2 | GPS stops in a turn, then the aircraft rolls out | Wrong bank for up to 5 s: **20 degrees** at worst | Major | INOP 5 s after the last `RMC`; the correction then goes to zero | A shorter limit. Issue #186, the plan waits for approval | S; T `test_the_turn_goes_when_the_gps_stops` |
 | RB02-FHA-ATT-3 | GPS with one position a second, long turn | Error up to **4.6 degrees** in a 180 degree turn in one minute at 156 kt. With two or more a second: under 1 | Minor to major | Nothing: the page does not know the rate | A minimum GPS rate in the manual, or #176 | S |
 | RB02-FHA-ATT-4 | No GPS | A coordinated turn is shown as level: 23 degrees wrong | Minor, because INOP is shown | INOP on the attitude page | See ATT-1: the horizon stays drawn | S |
 | RB02-FHA-ATT-5 | GPS position data wrong but accepted | Wrong bank or pitch | Major | Correction limited to 1.5 g along and 2 g across the track | The checksum and the "void" status of a sentence are not checked | C; S for the checksum |
@@ -59,8 +59,8 @@ Nothing here was tried on a device for this document.
 | RB02-FHA-SPD-3 | Speed above the end of the dial | **The needle goes round: at 230 kt on a 200 kt dial it points near 5** | Major | The digits are right | A stop at the end of the dial. **Decided 2026-12-30:** no change. The maintainer accepts it as a feature: the needle goes round, as on a physical instrument. Manual only | S |
 | RB02-FHA-SPD-4 | Pitot blocked, iced or badly zeroed | Wrong airspeed, trusted because it says AIR SPEED | Major | A sensor that stops for 1 s falls back to GPS speed, with the other title; zero above 150 Pa refused | A comparison with GPS speed | T `test_present_sensor_reads_after_its_zero_and_goes_stale`, `test_rezero_in_moving_air_keeps_the_offset`; C |
 | RB02-FHA-ALT-1 | Altitude lost | Uses the required altimeter | Minor | INOP when the barometer does not answer or is out of range | - | T `test_bmp280_that_stops_is_inop_and_the_altitude_stays` |
-| RB02-FHA-ALT-2 | The barometer chip alone loses its power for a moment | **A wrong, constant altitude without INOP until the next power-on**: 5,723 ft with the calibration of the data sheet, 1,657 to 9,275 ft with others | Major | Nothing: the chip answers and the pressure is in range | Detection of the reset value, and a new set-up, as the IMU has. Issue #184, open: the plan waits for approval | S, with the reset value of the data sheet (A) |
-| RB02-FHA-ALT-3 | Barometer answers with a constant value, or its task stops | Frozen altitude, vertical speed near zero | Major | Nothing on the altitude pages | An age limit, as for the attitude | C |
+| RB02-FHA-ALT-2 | The barometer chip alone loses its power for a moment | **A wrong, constant altitude without INOP until the next power-on**: 5,723 ft with the calibration of the data sheet, 1,657 to 9,275 ft with others | Major | Nothing: the chip answers and the pressure is in range | Detection of the reset value, and a new set-up, as the IMU has. **Decided 2026-12-30:** no code now; kept as technical debt, issue #184 | S, with the reset value of the data sheet (A) |
+| RB02-FHA-ALT-3 | Barometer answers with a constant value, or its task stops | Frozen altitude, vertical speed near zero | Major | Nothing on the altitude pages | An age limit, as for the attitude. Issue #187, the plan waits for approval | C |
 | RB02-FHA-ALT-4 | Wrong QNH | About 27 ft for each hPa | Major | QNH and GPS altitude are on the altimeter pages | The pages do not say if QNH is AUTO or set by the pilot | S, C |
 | RB02-FHA-ALT-5 | AUTO QNH when the real QNH is 10 hPa or more from 1013 | **AUTO never corrects it.** At QNH 1030 the altimeter showed -125 ft with 340 ft from the GPS | Major | The pilot can compare the two altitudes | A first QNH without this limit, or a warning | S; T `test_auto_qnh_leaves_qnh_alone` |
 | RB02-FHA-ALT-6 | Power returns in flight | QNH goes back to 1013 | Major | QNH is shown | QNH is not stored | C |
@@ -69,7 +69,7 @@ Nothing here was tried on a device for this document.
 | RB02-FHA-TRN-1 | Turn and slip lost | Uses the required one | Minor | INOP as for ATT-1 | - | S |
 | RB02-FHA-TRN-2 | Turn rate wrong | A turn not seen, or shown in level flight | Minor (major without A2) | - | As ATT-6 and ATT-7 | S |
 | RB02-FHA-HDG-1 | Heading lost | Uses the required compass | Minor | Dashes and the reason; INOP without fix, chip or calibration | - | T `test_heading_source_inop` |
-| RB02-FHA-HDG-2 | GYRO shown while the sensor has stopped | **Frozen heading without INOP** | Major | The page says GYRO | INOP on this page when the attitude is INOP | S |
+| RB02-FHA-HDG-2 | GYRO shown while the sensor has stopped | **Frozen heading without INOP** | Major | The page says GYRO | INOP on this page when the attitude is INOP. Issue #185, the plan waits for approval | S |
 | RB02-FHA-HDG-3 | GYRO used for long | Heading drifts slowly | Major | The page says GYRO | A time limit: RB-01 proposes a flag after 60 s | C |
 | RB02-FHA-HDG-4 | Track read as heading | Wrong by the drift angle | Major | The heading page says GPS TRACK, and shows dashes when slow | On the attitude page the number has no name | S |
 | RB02-FHA-HDG-5 | Magnetometer wrong (calibration, mounting, iron near it) | Wrong heading | Major | Spikes, a frozen or a dead chip are refused | A comparison with the GPS track | T `test_gate_frozen_vector_goes_invalid_after_40_reads` |
@@ -106,17 +106,19 @@ Nothing here was tried on a device for this document.
 
 | Gap | Decision |
 |---|---|
-| ALT-2 | To be corrected: issue #184, the plan waits for approval |
+| ALT-2 | No code now, technical debt: issue #184 has a plan. The gap stays open |
 | ATT-6 | Manual only for now, technical debt. The gap stays open |
 | SPD-3 | Accepted as a feature, as on a physical instrument. Manual only |
 | SYS-2 | Manual only for now, technical debt. Later a running time on the screen. The gap stays open |
-| ATT-2, ALT-3, HDG-2 | Not decided yet |
+| HDG-2 | Issue #185, the plan waits for approval |
+| ATT-2 | Issue #186, the plan waits for approval |
+| ALT-3 | Issue #187, the plan waits for approval |
 
 ## 7. Questions for the maintainer
 
 1. Is **major** right for wrong attitude, altitude, speed and heading under A1 and A2? "Hazardous" would point to level C as soon as A1 or A2 falls.
 2. Is INOP over a horizon that stays drawn enough, or must the horizon go away?
-3. Is 5 s without GPS acceptable for the attitude, with up to 20 degrees of error, or should it be shorter?
+3. Is 5 s without GPS acceptable for the attitude, with up to 20 degrees of error, or should it be shorter? Issue #186 proposes 2.5 s.
 4. Answered for now (ATT-6): no code. Open for later: must the attitude be INOP until a gyro calibration is accepted? After a restart in rough air it
    could then stay INOP for long.
 5. Do the pitot and the magnetometer belong to the assessed configuration, or are they left out of the first one?
@@ -124,4 +126,3 @@ Nothing here was tried on a device for this document.
 7. Is a wrong position on the map minor or major?
 8. Which GPS receiver, and how many positions a second, is the assessed one?
 9. Is aerobatic flight inside the assessment, or a limitation in the manual?
-10. Do the gaps that are left become issues, and in which order? Proposal: HDG-2, ATT-2, ALT-3.
