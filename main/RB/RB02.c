@@ -1194,20 +1194,25 @@ uint16_t nmea_GGA_mini_parser(const uint8_t *sentence, uint16_t length)
 
 #ifdef RB_ENABLE_GPS
 void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId);
+// 1.1.16 A GPS that stops talking keeps its last fix in Operative_GPS: drop it after 5 seconds
+// without a $GPRMC. 1.7.5 #178 At each tick, on every page, and with it the acceleration that the
+// attitude filter would go on taking away: after a turn it showed a bank in level flight
+#define RB02_GPS_TIMEOUT_US 5000000
+static void RB02_GPS_CheckTimeout(void)
+{
+  if ((esp_timer_get_time() - GPSLastSpeedKmhReceivedTick) > RB02_GPS_TIMEOUT_US)
+  {
+    Operative_GPS = 0;
+    singletonConfig()->NMEA_DATA.valid = false;
+    GPSLateralYAcceleration = 0;
+    GPSAccelerationForAttitudeCompensation = 0;
+  }
+}
 #ifdef RB_ENABLE_UART
-// The screen shown has read the GPS port in this tick: see uart_fetch_nav()
-static bool uartFetched = false;
-#ifdef RB_ENABLE_NAV
-static void NMEA_ParseHeld(void);
-#endif
 void uart_fetch_data()
 {
-  uartFetched = true;
   if (GpsSpeed0ForDisable == 0)
     return;
-#ifdef RB_ENABLE_NAV
-  NMEA_ParseHeld();
-#endif
 
 #ifdef RB_ENABLE_NavCore
   // In NavCore mode, SC16IS IRQ task fills a stream buffer. We only drain it here and parse NMEA
@@ -1332,54 +1337,6 @@ static uint8_t nmeaCarry[NMEA_SENTENCE_MAX + 1];
 static uint8_t nmeaCarryLen = 0;
 #define NMEA_IS_EOL(c) ((c) == '\n' || (c) == '\r')
 
-#ifdef RB_ENABLE_NAV
-// RBP-015: what the GPS sent while a screen that does not use it was shown, see uart_fetch_nav(). The
-// newest bytes, for the next screen that does: it is not INOP until the next fix. Not after 2 s of
-// silence: a receiver that stopped must not look alive
-#define NMEA_HELD_MAX 1024 // a whole second at 9600 baud: some receivers send 450 bytes for each fix
-#define NMEA_HELD_US 2000000
-static uint8_t nmeaHeld[NMEA_HELD_MAX + 1];
-static int nmeaHeldLen = 0;
-static int64_t nmeaHeldAt = 0;
-
-static void NMEA_Hold(const uint8_t *data, int len)
-{
-  nmeaCarryLen = 0; // its other half is among these bytes
-  if (len > NMEA_HELD_MAX)
-  {
-    data += len - NMEA_HELD_MAX;
-    len = NMEA_HELD_MAX;
-  }
-  int keep = NMEA_HELD_MAX - len;
-  if (keep > nmeaHeldLen)
-    keep = nmeaHeldLen;
-  memmove(nmeaHeld, nmeaHeld + nmeaHeldLen - keep, keep);
-  memcpy(nmeaHeld + keep, data, len);
-  nmeaHeldLen = keep + len;
-  nmeaHeldAt = esp_timer_get_time();
-}
-
-static void NMEA_ParseHeld(void)
-{
-  if (nmeaHeldLen == 0)
-    return;
-  if (esp_timer_get_time() - nmeaHeldAt <= NMEA_HELD_US)
-  {
-    int end = nmeaHeldLen;
-    while (end > 0 && !NMEA_IS_EOL(nmeaHeld[end - 1]))
-      end--;
-    // The sentence that is not whole yet: the next read completes it
-    if (end < nmeaHeldLen && nmeaHeld[end] == '$' && nmeaHeldLen - end <= NMEA_SENTENCE_MAX)
-    {
-      nmeaCarryLen = nmeaHeldLen - end;
-      memcpy(nmeaCarry, nmeaHeld + end, nmeaCarryLen);
-    }
-    nmeaHeld[end] = 0;
-    NMEA_ParseSentences(nmeaHeld, end);
-  }
-  nmeaHeldLen = 0;
-}
-#endif
 #endif
 
 void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
@@ -1472,28 +1429,6 @@ void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
 }
 #endif
 
-#if defined(RB_ENABLE_GPS) && defined(RB_ENABLE_UART) && defined(RB_ENABLE_NAV)
-// RBP-015: the screens that do not use the GPS (altimeter, variometer, turn, G-meter, checklist) do not
-// read its port either, and a knob on it could not leave them. Here it is read for the knob alone: the
-// GPS data waits for the next screen that uses it, as it did in the driver's buffer
-static void uart_fetch_nav(void)
-{
-  if (GpsSpeed0ForDisable == 0)
-    return;
-  static uint8_t data[256];
-#ifdef RB_ENABLE_NavCore
-  StreamBufferHandle_t sb = rb_navcore_gps_stream();
-  int rxBytes = sb ? (int)xStreamBufferReceive(sb, data, sizeof(data), 0) : 0;
-#else
-  int rxBytes = uart_read_bytes(UART_N, data, sizeof(data), 0);
-#endif
-  if (rxBytes > 0)
-  {
-    RB_Nav_Feed(RB_NAV_PORT_UART, data, rxBytes, esp_timer_get_time());
-    NMEA_Hold(data, rxBytes);
-  }
-}
-#endif
 void nvsRestoreGMeter()
 {
   //
@@ -2345,20 +2280,6 @@ void memRandom(void *ptr, size_t size)
     }
 }
 
-#ifdef RB_ENABLE_GPS
-// 1.1.16 A GPS that stops talking keeps its last fix in Operative_GPS: drop it
-// after 5 seconds without a $GPRMC, on every screen that shows GPS data.
-#define RB02_GPS_TIMEOUT_US 5000000
-static inline void RB02_GPS_CheckTimeout(void)
-{
-  if ((esp_timer_get_time() - GPSLastSpeedKmhReceivedTick) > RB02_GPS_TIMEOUT_US)
-  {
-    Operative_GPS = 0;
-    singletonConfig()->NMEA_DATA.valid = false;
-  }
-}
-#endif
-
 void rb_increase_lvgl_tick(lv_timer_t *t)
 {
   // 1.7.5 #158 First: every screen and $RBATT below use it
@@ -2630,20 +2551,28 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     return;
   }
 
+#ifdef RB_ENABLE_GPS
+  // 1.7.5 #178 On every page: the attitude filter always uses the GPS. Not during the boot,
+  // which makes the labels that the parser writes
+#ifdef RB_ENABLE_UART
+  if (workflow > 100)
+  {
+    uart_fetch_data();
+  }
+#endif
+  RB02_GPS_CheckTimeout();
+#endif
+
   switch (((lv_tabview_t *)tv)->tab_cur)
   {
 
 #ifdef RB_ENABLE_AAT
   case RB02_TAB_AAT:
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
     RB02_AdvancedAttitude_Tick(&advancedAttitude_Status, &singletonConfig()->NMEA_DATA, Altimeter, QNH, Variometer);
     {
       uint8_t isAttitudeDoNotNeedGPS = 1;
 #ifdef RB_ENABLE_GPS
       // 1.1.16 Enable the INOP in case the GPS is disconnected and does not trigger any data in 5 seconds
-      RB02_GPS_CheckTimeout();
       isAttitudeDoNotNeedGPS = Operative_GPS;
 #endif
 #ifdef RB_ENABLE_SLAVE_DEVICE
@@ -2754,12 +2683,6 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 
 #ifdef RB_ENABLE_SPD
   case RB02_TAB_SPD:
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
-#ifdef RB_ENABLE_GPS
-    RB02_GPS_CheckTimeout();
-#endif
     // 1.7.4 INOP only without both the air speed and the GPS
     uint8_t operativeSpeed = update_Speed_lvgl_tick(t);
     if (operativeSpeed && OperativeWarningVisible == true)
@@ -2805,12 +2728,6 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
 #ifdef RB_ENABLE_MAP
   case RB02_TAB_MAP:
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
-#ifdef RB_ENABLE_GPS
-    RB02_GPS_CheckTimeout();
-#endif
     RB02_GPSMap_Tick(&singletonConfig()->gpsMapStatus, &singletonConfig()->NMEA_DATA, t0);
     if (Operative_GPS && OperativeWarningVisible == true)
     {
@@ -2832,12 +2749,6 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
 #ifdef RB_ENABLE_TRK
   case RB02_TAB_TRK:
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
-#ifdef RB_ENABLE_GPS
-    RB02_GPS_CheckTimeout();
-#endif
     // MAG / GPS TRACK / GYRO as the pilot chose (RB02_HeadingSource.c); the GPS
     // still aligns the gyro while GPS TRACK is shown
     // INOP follows the source shown, RB02_HeadingSource_Inop(): TRK without a fix,
@@ -2904,9 +2815,6 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #ifdef RB_ENABLE_ALD
   case RB02_TAB_ALD:
     // 1.1.17 Add GPS Altimeter
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
     update_AltimeterDigital_lvgl_tick(t);
     if (Operative_BMP280 && OperativeWarningVisible == true)
     {
@@ -2928,18 +2836,11 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
 #ifdef RB_ENABLE_ATT
   case RB02_TAB_ATT:
-    if (GPSAccelerationForAttitudeCompensationEnabled == true)
-    {
-#ifdef RB_ENABLE_UART
-      uart_fetch_data();
-#endif
-    }
     update_Attitude_lvgl_tick(t);
 
     // 1.1.16 The Attitude is assisted by GPS
     uint8_t isAttitudeDoNotNeedGPS = 1;
 #ifdef RB_ENABLE_GPS
-    RB02_GPS_CheckTimeout();
     isAttitudeDoNotNeedGPS = Operative_GPS;
 #endif
 #ifdef RB_ENABLE_SLAVE_DEVICE
@@ -3009,9 +2910,6 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #endif
 #ifdef RB_ENABLE_GPS_DIAG
   case RB02_TAB_GDG:
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
     break;
 #endif
 #ifdef RB_ENABLE_CONSOLE
@@ -3021,28 +2919,18 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
       lv_obj_add_flag(OperativeWarning, LV_OBJ_FLAG_HIDDEN);
       OperativeWarningVisible = false;
     }
-#ifdef RB_ENABLE_UART
-    // A node on the GPS port: its $RBDIA come with its NMEA
-    uart_fetch_data();
-#endif
     RB02_Console_Tick();
     break;
 #endif
 
 #ifdef VIBRATION_TEST
   case RB02_TAB_VBR:
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
 
     update_Vibration_lvgl_tick(t);
     break;
 #endif
 #ifdef RB_ENABLE_CLK
   case RB02_TAB_CLK:
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
     update_Clock_lvgl_tick(t);
     break;
 #endif
@@ -3113,20 +3001,9 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     RB02_CompassSetup_Tick();
 #endif
 
-#ifdef RB_ENABLE_UART
-    uart_fetch_data();
-#endif
   }
   break;
   }
-
-#if defined(RB_ENABLE_GPS) && defined(RB_ENABLE_UART) && defined(RB_ENABLE_NAV)
-  if (!uartFetched)
-  {
-    uart_fetch_nav();
-  }
-  uartFetched = false;
-#endif
 
 #ifdef RB_ENABLE_QMI8658
   {
@@ -3164,7 +3041,12 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   if(singletonConfig()->settingsEnableNMEAOutput != 0){
     // 1.7.4 $RBATT only while the attitude is operative, $RBAIR at 2 Hz, see RB09_Master_SentencesFor()
     static uint32_t nmeaOutputTick = 0;
-    uint8_t nmeaOutputSend = RB09_Master_SentencesFor(nmeaOutputTick++, Operative_Attitude, Operative_BMP280);
+    // 1.7.5 #177 No $RBATT when the attitude pages here are INOP for the GPS
+    uint8_t gpsForAttitude = 1;
+#if defined(RB_ENABLE_GPS) && !defined(RB_ENABLE_SLAVE_DEVICE)
+    gpsForAttitude = Operative_GPS;
+#endif
+    uint8_t nmeaOutputSend = RB09_Master_SentencesFor(nmeaOutputTick++, Operative_Attitude, gpsForAttitude, Operative_BMP280);
     char buf[180];
     if (nmeaOutputSend & RB09_MASTER_SEND_RBATT)
     {

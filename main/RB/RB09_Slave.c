@@ -95,10 +95,10 @@ int RB09_Slave_FormatAir(char *buf, size_t size, int32_t pressurePa, float qnhHp
  * was already gated on the barometer. $RBAIR drops from 10 Hz to 2 Hz: RB-01
  * keeps its barometer source for 2 s without one, an RB-09 for 3 s.
  */
-uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8_t barometerOperative)
+uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8_t gpsOperative, uint8_t barometerOperative)
 {
     uint8_t send = 0;
-    if (attitudeOperative)
+    if (attitudeOperative && gpsOperative)
         send |= RB09_MASTER_SEND_RBATT;
     if (barometerOperative && tick % RB09_MASTER_RBAIR_DIVIDER == 0)
         send |= RB09_MASTER_SEND_RBAIR;

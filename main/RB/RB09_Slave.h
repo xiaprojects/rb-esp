@@ -59,12 +59,14 @@ int RB09_Slave_FormatAttitude(char *buf, size_t size, const RB09_MasterAttitude 
 // one 10 Hz tick with the NMEA output on, a mask of RB09_MASTER_SEND_*.
 // $RBATT every tick, $RBAIR on one tick in RB09_MASTER_RBAIR_DIVIDER, and each
 // only while its sensor is operative.
+// 1.7.5 #177 $RBATT also needs the GPS, as the attitude pages do for their INOP: the
+// GPS takes the turns out of the accelerometer. Silence is how the reader knows.
 #define RB09_MASTER_SEND_RBATT 0x01
 #define RB09_MASTER_SEND_RBAIR 0x02
 #ifndef RB09_MASTER_RBAIR_DIVIDER
 #define RB09_MASTER_RBAIR_DIVIDER 5 // 10 Hz tick -> $RBAIR at 2 Hz
 #endif
-uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8_t barometerOperative);
+uint8_t RB09_Master_SentencesFor(uint32_t tick, uint8_t attitudeOperative, uint8_t gpsOperative, uint8_t barometerOperative);
 
 #ifdef RB_ENABLE_REMOTE_MAG
 // Bits of RB09_RemoteCompass.present
