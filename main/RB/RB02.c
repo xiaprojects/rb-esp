@@ -2284,10 +2284,6 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 {
   // 1.7.5 #158 First: every screen and $RBATT below use it
   rb_update_attitude_inop();
-#ifdef RB_ENABLE_TRK
-  // 1.7.5 #185 On every page: GYRO has to know of a turn that the gyro missed
-  RB02_HeadingSource_GyroState(&singletonConfig()->ui.Gyro.headingSource, Operative_Attitude != 0);
-#endif
 
 #ifdef ENABLE_SCREENSHOTS
   static uint32_t snapTimer = 600;
@@ -2299,6 +2295,10 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     snprintf(buf, sizeof(buf), "/sdcard/%02d%02d%02d.bmp", datetime.hour, datetime.minute, datetime.second);
     lvgl8_save_screen_bmp_to_sd(buf);
   }
+#endif
+#ifdef RB_ENABLE_TRK
+  // 1.7.5 #185 On every page: GYRO has to know of a turn that the gyro missed
+  RB02_HeadingSource_GyroState(&singletonConfig()->ui.Gyro.headingSource, Operative_Attitude != 0);
 #endif
   // TODO: add a configuration panel
   uint8_t forcedCalibrationOnBoot = true;
