@@ -41,6 +41,7 @@ the same dialect ESP-IDF uses).
 | `test_ec11`       | `RB/RB02_NavCore.c`      | EC11 rotary encoder state machine and EC11→touch mapping |
 | `test_traffic`    | `RB/RB05_FlarmParser.c`, `RB/RB05_Traffic.c`, `RB/RB05_Radar.c` | FLARM / ADS-B traffic: sentence → store → traffic list and radar screens |
 | `test_gps`        | `RB/RB02.c` (GPS section only), `RB/RB02_GUIHelpers.c` | `$GPRMC` / `$GPGGA` → `NMEA_DATA`, auto-QNH, attitude compensation, replayed receiver session |
+| `test_gps_limit`  | `QMI8658/QMI8658.c`, `RB/madgwick.c`, `RB/RB02.c` (GPS section only) | analysis for #186: the bank error when the GPS stops, and the false INOP, for each time limit. The figures of `certification/gps-attitude-limit.md` |
 | `test_compass`    | `RB/RB02_Compass.c`, `RB/RB02_HeadingSource.c`, `RB/RB02_CompassStore.c`, `Magnetometer/*.c` | RB-02 magnetic compass: heading against RB-01's golden values, in-flight calibration fit, sample gate on a recorded I2C fault, the TRK screen's MAG / TRK / GYR choice (with the master's `$RBATT` compass as MAG, and MAG by default once it can show a heading), NVS, the MMC5883MA / QMC5883P / QMC5883L / HMC5883L drivers on a scripted bus |
 
 Tests named `test_known_issue_*` document firmware defects found while writing
