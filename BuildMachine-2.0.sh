@@ -63,6 +63,12 @@ FAILED=()
 VERSION=$(git describe --tags 2>/dev/null)
 [ -n "$VERSION" ] || VERSION=$(date +%Y-%m-%d)
 
+# A release is N.N.N with one digit in each part: RB-01 compares 1.7.4 as 174
+if [ -z "$LIST_ONLY" ] && [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && ! [[ $VERSION =~ ^[0-9]\.[0-9]\.[0-9]$ ]]; then
+  echo "[ERROR] Release $VERSION: each part must be one digit, 0 to 9, because RB-01 compares 1.7.4 as 174. After x.y.9 comes x.(y+1).0" >&2
+  exit 1
+fi
+
 # Closed sources or public stubs: the same choice as main/RBCommercial.cmake, passed on
 # explicitly so that a value cached in build/ cannot win. The images are kept apart:
 # an image with the stubs must never be taken for a release one, nor skip its build.

@@ -16,21 +16,21 @@ cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=%USERPROFILE%\.espressif\python_
 
 
 set "TEMPLATE=NONTOUCH-30hz-EMS-2.8"
-copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
+copy /Y main\RB\BuildMachine-Template-RB-04-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 %USERPROFILE%\.espressif\python_env\idf5.5_py3.11_env\Scripts\python %USERPROFILE%\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%\RB-04-%VERSION%-%TEMPLATE%.bin
 
 
 set "TEMPLATE=TOUCH-30hz-EMS-2.1"
-copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
+copy /Y main\RB\BuildMachine-Template-RB-04-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 %USERPROFILE%\.espressif\python_env\idf5.5_py3.11_env\Scripts\python %USERPROFILE%\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%\RB-04-%VERSION%-%TEMPLATE%.bin
 
 
 set "TEMPLATE=TOUCH-30hz-EMS-2.8"
-copy /Y main\RB\BuildMachine-Template-RB-02-%TEMPLATE%.h main\RB\BuildMachine.h
+copy /Y main\RB\BuildMachine-Template-RB-04-%TEMPLATE%.h main\RB\BuildMachine.h
 echo #define RB_VERSION "%VERSION%" >> main\RB\BuildMachine.h
 %USERPROFILE%\.espressif\python_env\idf5.5_py3.11_env\Scripts\python %USERPROFILE%\esp\v5.5\esp-idf\tools\idf.py -DJOINED_DISCORD=1 app
 move build\rb_project.bin build\RB-%VERSION%\RB-04-%VERSION%-%TEMPLATE%.bin
