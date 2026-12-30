@@ -2151,6 +2151,18 @@ static void rb_update_attitude_inop()
 #endif
 }
 
+#if defined(RB_ENABLE_BMP280) && !defined(RB_ENABLE_SLAVE_DEVICE)
+#include "BMP280.h"
+#define RB_LOCAL_BAROMETER 1
+#endif
+// 1.7.5 #187 The same for the barometer. On an RB-09 it is RB09_Slave_Loop() that judges the age
+static void rb_update_barometer_inop()
+{
+#ifdef RB_LOCAL_BAROMETER
+  Operative_BMP280 = BMP280_AltitudeValid();
+#endif
+}
+
 void rb_check_attitude_inop()
 {
   RB02_AttitudeSnapshot att;
@@ -2284,6 +2296,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 {
   // 1.7.5 #158 First: every screen and $RBATT below use it
   rb_update_attitude_inop();
+  rb_update_barometer_inop();
 
 #ifdef ENABLE_SCREENSHOTS
   static uint32_t snapTimer = 600;

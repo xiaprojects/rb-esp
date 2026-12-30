@@ -31,6 +31,7 @@
 #include "BMP280.h"
 #include "RB02_DriverFactory.h"
 #include "I2C_Driver.h"
+#include "esp_timer.h"
 #include "RB02_GUIHelpers.h"
 #define BMP280_S64_t int64_t
 #define BMP280_U32_t uint32_t
@@ -102,8 +103,20 @@ uint32_t pressureCompensation(int32_t adc_P)
   return bmp280Pressure;
 }
 
-extern uint8_t Operative_BMP280;
 extern float QNH;
+
+// 1.7.5 #187 Time of the last good reading, 0 for none. One aligned word: written by
+// the driver task, read by the display task
+static volatile uint32_t altitudeValidMs = 0;
+
+uint8_t BMP280_AltitudeValid(void)
+{
+  // In this order: the other way round a reading in between would be from the
+  // future, and its age, unsigned, enormous
+  uint32_t valid = altitudeValidMs;
+  uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+  return valid != 0 && now - valid <= BMP280_MAX_AGE_MS;
+}
 
 void Get_BMP280(void)
 {
@@ -120,16 +133,30 @@ void Get_BMP280(void)
   int32_t AltimeterNew = 0;
   // 1.1.6 Plausibility, not a ceiling: the old 12,000 ft upper bound raised the
   // INOP on a working sensor. Judge the pressure against the BMP280 range instead.
-  Operative_BMP280 = RB02_BarometerAltitude(bmp280Pressure, QNH, &AltimeterNew);
+  uint8_t plausible = RB02_BarometerAltitude(bmp280Pressure, QNH, &AltimeterNew);
   // 1.7.3 An implausible sample raises the INOP and leaves the last altitude
   // and the variometer alone, as on an RB-09, instead of a value out of range
-  if (Operative_BMP280 != 0)
+  if (plausible == 0)
   {
-    // Polling is 1Hz = 0.01 Feet/Second
-    int32_t VariometerInstant = AltimeterNew - Altimeter;
-    // 1.0.9 Variometer is filterd
-    Variometer = (Variometer + VariometerInstant) / 2;
+    altitudeValidMs = 0;
+  }
+  else
+  {
+    if (BMP280_AltitudeValid())
+    {
+      // Polling is 1Hz = 0.01 Feet/Second
+      int32_t VariometerInstant = AltimeterNew - Altimeter;
+      // 1.0.9 Variometer is filterd
+      Variometer = (Variometer + VariometerInstant) / 2;
+    }
+    else
+    {
+      // 1.7.5 #187 The last altitude is too old: the step from it is not a vertical speed
+      Variometer = 0;
+    }
     Altimeter = AltimeterNew;
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    altitudeValidMs = now == 0 ? UINT32_MAX : now; // 0 is "none"; 1 would be in the future
   }
 // 1.1.1
 #ifdef RB_ENABLE_CONSOLE_DEBUG
