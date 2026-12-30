@@ -2284,6 +2284,10 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 {
   // 1.7.5 #158 First: every screen and $RBATT below use it
   rb_update_attitude_inop();
+#ifdef RB_ENABLE_TRK
+  // 1.7.5 #185 On every page: GYRO has to know of a turn that the gyro missed
+  RB02_HeadingSource_GyroState(&singletonConfig()->ui.Gyro.headingSource, Operative_Attitude != 0);
+#endif
 
 #ifdef ENABLE_SCREENSHOTS
   static uint32_t snapTimer = 600;
@@ -2752,7 +2756,7 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
     // MAG / GPS TRACK / GYRO as the pilot chose (RB02_HeadingSource.c); the GPS
     // still aligns the gyro while GPS TRACK is shown
     // INOP follows the source shown, RB02_HeadingSource_Inop(): TRK without a fix,
-    // MAG not calibrated (or no chip); GYRO never
+    // MAG not calibrated (or no chip); GYRO without an attitude (#185)
     {
       bool inop = RB02_Gyro_Tick(&(singletonConfig()->ui.Gyro));
       if (!inop && OperativeWarningVisible == true)

@@ -158,6 +158,7 @@ void RB02_Gyro_MoveNumber(lv_obj_t *item, int16_t degree, uint8_t distance)
 }
 
 extern uint8_t Operative_GPS;
+extern uint8_t Operative_Attitude;
 
 static void RB02_Gyro_Inputs(RB02_HeadingInputs *in)
 {
@@ -183,6 +184,7 @@ static void RB02_Gyro_Inputs(RB02_HeadingInputs *in)
     RB02_AttitudeSnapshot att;
     RB02_Attitude_Get(&att);
     in->gyroYaw = -att.yaw;
+    in->gyroValid = Operative_Attitude != 0;
 }
 
 bool RB02_Gyro_Tick(RB02_Gyro *gyroStatus)

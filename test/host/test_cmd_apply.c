@@ -44,7 +44,7 @@ float GFactor, GFactorMax, GFactorMin;
 float AttitudePitch, AttitudeRoll, AttitudeYaw, AttitudeYawDegreePerSecond;
 float FilterMoltiplier, FilterMoltiplierOutput, FilterMoltiplierGyro;
 float GPSLateralYAcceleration, GPSAccelerationForAttitudeCompensation, GPSLastTrack;
-uint8_t GFactorDirty, EnableAttitudeMadgwick = 1, DriverLoopMilliseconds = 40, Operative_GPS;
+uint8_t GFactorDirty, EnableAttitudeMadgwick = 1, DriverLoopMilliseconds = 40, Operative_GPS, Operative_Attitude;
 uint32_t SDCard_Size;
 int64_t GPSLastSpeedKmhReceivedTick;
 datetime_t datetime;
@@ -228,6 +228,7 @@ void setUp(void)
     RB02_SpeedDial_DropNext();
     QNH = 1013;
     Operative_GPS = 0;
+    Operative_Attitude = 1;
     screen = 0; backlight = 100; qnhDrawn = settingsShown = 0; emsKind = -1; emsStores = true;
     memset(&emsScale, 0, sizeof(emsScale));
     RB_Cmd cmd;
@@ -519,6 +520,31 @@ void test_hdg_all_nine_changes(void)
         }
 }
 
+/* #185: the command is obeyed, and the page says that there is no heading */
+void test_hdg_gyr_without_an_attitude(void)
+{
+    RB02_HeadingSource *source = &status.ui.Gyro.headingSource;
+    Operative_GPS = 1;
+    status.NMEA_DATA.speed = 200;
+    status.NMEA_DATA.cog = 90;
+    run("HDG,TRK");
+    RB02_Gyro_Tick(&status.ui.Gyro);
+    Operative_Attitude = 0;
+    run("HDG,GYR");
+    expect("HDG,GYR", NULL, 0, NULL);
+    TEST_ASSERT_TRUE_MESSAGE(RB02_Gyro_Tick(&status.ui.Gyro), "no INOP");
+    Operative_Attitude = 1;
+    TEST_ASSERT_FALSE(RB02_Gyro_Tick(&status.ui.Gyro));
+    TEST_ASSERT_TRUE(source->gyroLost);
+    /* The track and back aligns it */
+    run("HDG,TRK");
+    RB02_Gyro_Tick(&status.ui.Gyro);
+    run("HDG,GYR");
+    RB02_Gyro_Tick(&status.ui.Gyro);
+    TEST_ASSERT_FALSE(source->gyroLost);
+    TEST_ASSERT_EQUAL_INT(90, source->lastShown);
+}
+
 /* Covers: RBP-008-38 */
 void test_hdg_a_source_this_build_lacks(void)
 {
@@ -768,6 +794,7 @@ int main(void)
     RUN_TEST(test_compass_commands_keep_their_order);
     RUN_TEST(test_magmount_clears_the_skew);
     RUN_TEST(test_hdg_all_nine_changes);
+    RUN_TEST(test_hdg_gyr_without_an_attitude);
     RUN_TEST(test_hdg_a_source_this_build_lacks);
     RUN_TEST(test_hdg_stores_what_the_screen_chose_by_itself);
     RUN_TEST(test_arc_waits_for_the_next_power_on);

@@ -69,7 +69,7 @@ Nothing here was tried on a device for this document.
 | RB02-FHA-TRN-1 | Turn and slip lost | Uses the required one | Minor | INOP as for ATT-1 | - | S |
 | RB02-FHA-TRN-2 | Turn rate wrong | A turn not seen, or shown in level flight | Minor (major without A2) | - | As ATT-6 and ATT-7 | S |
 | RB02-FHA-HDG-1 | Heading lost | Uses the required compass | Minor | Dashes and the reason; INOP without fix, chip or calibration | - | T `test_heading_source_inop` |
-| RB02-FHA-HDG-2 | GYRO shown while the sensor has stopped | **Frozen heading without INOP** | Major | The page says GYRO | INOP on this page when the attitude is INOP. Issue #185, the plan waits for approval | S |
+| RB02-FHA-HDG-2 | GYRO shown while the sensor has stopped | Was a frozen heading without INOP | Major | Dashes and INOP while the attitude is INOP, then dashes until the pilot aligns the heading (#185) | One touch ends the dashes, also when the heading is still wrong: the pilot has to set it | T `test_gyro_heading_is_lost_with_the_attitude`; S |
 | RB02-FHA-HDG-3 | GYRO used for long | Heading drifts slowly | Major | The page says GYRO | A time limit: RB-01 proposes a flag after 60 s | C |
 | RB02-FHA-HDG-4 | Track read as heading | Wrong by the drift angle | Major | The heading page says GPS TRACK, and shows dashes when slow | On the attitude page the number has no name | S |
 | RB02-FHA-HDG-5 | Magnetometer wrong (calibration, mounting, iron near it) | Wrong heading | Major | Spikes, a frozen or a dead chip are refused | A comparison with the GPS track | T `test_gate_frozen_vector_goes_invalid_after_40_reads` |
@@ -110,7 +110,7 @@ Nothing here was tried on a device for this document.
 | ATT-6 | Manual only for now, technical debt. The gap stays open |
 | SPD-3 | Accepted as a feature, as on a physical instrument. Manual only |
 | SYS-2 | Manual only for now, technical debt. Later a running time on the screen. The gap stays open |
-| HDG-2 | Issue #185, the plan waits for approval |
+| HDG-2 | Issue #185, plan approved and done |
 | ATT-2 | Issue #186, the plan waits for approval |
 | ALT-3 | Issue #187, the plan waits for approval |
 
