@@ -36,6 +36,8 @@
 #define RB_AAT_ARC_NUMBERS 15
 #define RB_AAT_SKY_TILES 10
 
+#define RB_AAT_LADDER_TEXTS 8
+
 typedef struct
 {
     lv_obj_t *lv_parent;
@@ -73,6 +75,8 @@ typedef struct
     uint8_t advancedAttitudeMaxHeigh100;
     int8_t *SkyMatrix;
     lv_obj_t *Lines;
+    lv_obj_t *LadderTexts[RB_AAT_LADDER_TEXTS];
+    float LadderRoll;
     lv_obj_t *AttitudeLine;
     lv_obj_t *SkyTiles[RB_AAT_SKY_TILES * RB_AAT_SKY_TILES];
 } RB02_AdvancedAttitude_Status;

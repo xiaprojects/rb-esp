@@ -40,6 +40,16 @@
 void RB02_Att_EulerAviation(const float q[4], float *pitch, float *roll, float *yaw);
 
 /*
+ * Where a point of the pitch ladder is on the screen, in pixels from the aircraft
+ * symbol, x to the right and y down. alongLine and below give the point on the
+ * ladder: from its middle along the horizon, and below the horizon. The ladder
+ * turns about the aircraft symbol with the horizon, and pitch moves it at right
+ * angles to the horizon, so at every bank the symbol is on the pitch it reads.
+ */
+#define RB02_ATT_LADDER_PIXELS_PER_DEGREE 4
+void RB02_Att_LadderPoint(float pitch, float roll, float alongLine, float below, float *x, float *y);
+
+/*
  * Low pass of the displayed attitude, done on the quaternion so that it never
  * sweeps the long way round when roll crosses 180 or pitch crosses 90.
  * factor is FilterMoltiplierOutput: 0 = no filtering. qf all zero = not started.

@@ -31,6 +31,7 @@
 #ifdef RB_ENABLE_AAT
 #include "RB02_GUIHelpers.h"
 #include "RB02_AttitudeSnapshot.h"
+#include "RB02_AttitudeMath.h"
 #include "RB02_Screen.h"
 #include <stdio.h>
 #include <math.h>
@@ -224,16 +225,59 @@ int8_t RB02_AdvancedAttitude_SkyMatrixAlign(RB02_AdvancedAttitude_Status *aaStat
 
 //
 
+// The numbers of the ladder: pixels along the line and below the horizon. They go round with the lines
+// but stay upright: LVGL turns a text only with LV_COLOR_SCREEN_TRANSP, which is off
+static const struct
+{
+    int8_t alongLine, below;
+    char text[3];
+} ladderTexts[RB_AAT_LADDER_TEXTS] = {
+    {46, -80, "20"}, {46, -40, "10"}, {46, 40, "10"}, {46, 80, "20"},
+    {-46, -80, "20"}, {-46, -40, "10"}, {-46, 40, "10"}, {-46, 80, "20"}};
+
+/* 1.7.5 The ladder turns with the horizon. Until 1.7.4 it moved along the horizon's
+   normal but stayed upright, and the aircraft symbol read pitch * cos(bank) on it */
+static void RB02_AdvancedAttitude_LadderDraw(lv_event_t *e)
+{
+    const RB02_AdvancedAttitude_Status *aaStatus = lv_event_get_user_data(e);
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_target(e), &area);
+    const float centerX = (area.x1 + area.x2 + 1) / 2, centerY = (area.y1 + area.y2 + 1) / 2;
+    lv_draw_line_dsc_t dsc;
+    lv_draw_line_dsc_init(&dsc);
+    dsc.color = lv_color_white();
+    dsc.width = 2;
+    // Every 5 degrees, the long ones every 10
+    for (int8_t degrees = -30; degrees <= 30; degrees += 5)
+    {
+        if (degrees == 0)
+            continue; // the horizon
+        const float half = degrees % 10 == 0 ? 30 : 10;
+        float x[2], y[2];
+        for (uint8_t end = 0; end < 2; end++)
+            RB02_Att_LadderPoint(0, aaStatus->LadderRoll, end == 0 ? -half : half, degrees * RB02_ATT_LADDER_PIXELS_PER_DEGREE, &x[end], &y[end]);
+        const lv_point_t from = {lrintf(centerX + x[0]), lrintf(centerY + y[0])};
+        const lv_point_t to = {lrintf(centerX + x[1]), lrintf(centerY + y[1])};
+        lv_draw_line(lv_event_get_draw_ctx(e), &dsc, &from, &to);
+    }
+}
+
 void RB02_AdvancedAttitude_LinesAlign(RB02_AdvancedAttitude_Status *aaStatus, float pitch, float roll)
 {
-    // 1.7.4 The ladder turns with the horizon through the full circle and moves
-    // along the horizon's normal, as in lit(): (0, 4 * pitch) turned by -roll
-    float move = 4.0 * pitch;
-    lv_coord_t moveX = move * sinfDegree(roll);
-    lv_coord_t moveY = move * cosfDegree(roll);
-    lv_obj_set_pos(aaStatus->Lines, moveX, moveY);
-    lv_img_set_angle(aaStatus->lv_roll, -roll * 10.0);
+    float moveX, moveY;
+    RB02_Att_LadderPoint(pitch, roll, 0, 0, &moveX, &moveY);
 
+    aaStatus->LadderRoll = roll;
+    lv_obj_set_pos(aaStatus->Lines, moveX, moveY);
+    for (uint8_t i = 0; i < RB_AAT_LADDER_TEXTS; i++)
+    {
+        float x, y;
+        RB02_Att_LadderPoint(0, roll, ladderTexts[i].alongLine, ladderTexts[i].below, &x, &y);
+        lv_obj_set_pos(aaStatus->LadderTexts[i], lrintf(x), lrintf(y));
+    }
+    lv_obj_invalidate(aaStatus->Lines);
+
+    lv_img_set_angle(aaStatus->lv_roll, -roll * 10.0);
     lv_img_set_angle(aaStatus->AttitudeLine, -roll * 10.0);
     lv_obj_set_pos(aaStatus->AttitudeLine, moveX, moveY);
 }
@@ -629,19 +673,6 @@ lv_obj_t *RB02_AdvancedAttitude_CreateArcSlice(lv_obj_t *parent, lv_color_t colo
     return _pinkRect;
 }
 
-lv_obj_t *RB02_AdvancedAttitude_DrawLine(lv_obj_t *parent, lv_coord_t width, lv_coord_t height, lv_coord_t x, lv_coord_t y)
-{
-    lv_obj_t *line = lv_obj_create(parent);
-    lv_obj_set_scrollbar_mode(line, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_size(line, width, height);
-    lv_obj_set_style_bg_color(line, lv_color_make(255, 255, 255), 0);
-    lv_obj_set_style_border_width(line, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(line, 0, LV_PART_MAIN);
-    lv_obj_align(line, LV_ALIGN_CENTER, x, y);
-    lv_obj_clear_flag( line, LV_OBJ_FLAG_CLICKABLE);
-    return line;
-}
-
 lv_obj_t *RB02_AdvancedAttitude_DrawText(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, const char *text)
 {
     lv_obj_t *label = lv_label_create(parent);
@@ -702,7 +733,9 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
     {
         lv_obj_t *cont = lv_obj_create(aaStatus->lv_parent);
         lv_obj_align(cont, LV_ALIGN_CENTER, 0, 0);
-        lv_obj_set_size(cont, 120, 242);
+        // A square that holds the ladder at every bank: its corners are 124 px from the middle
+        lv_obj_set_size(cont, 252, 252);
+        lv_obj_add_event_cb(cont, RB02_AdvancedAttitude_LadderDraw, LV_EVENT_DRAW_MAIN, aaStatus);
         lv_obj_set_style_bg_opa(cont, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_scrollbar_mode(cont, LV_SCROLLBAR_MODE_OFF);
         lv_obj_set_style_border_width(cont, 0, LV_PART_MAIN);
@@ -711,36 +744,10 @@ lv_obj_t *RB02_AdvancedAttitude_CreateScreen(RB02_AdvancedAttitude_Status *aaSta
         aaStatus->Lines = cont;
     }
 
-    // RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, -160);
-    // RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, -140);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, -120);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, -100);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, -80);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, -60);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, -40);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, -20);
-
-    // RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, 160);
-    // RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, 140);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, 120);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, 100);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, 80);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, 60);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 60, 2, 0, 40);
-    RB02_AdvancedAttitude_DrawLine(aaStatus->Lines, 20, 2, 0, 20);
-
-    // RB02_AdvancedAttitude_DrawText(aaStatus->Lines, 46, -120, "30");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, 46, -80, "20");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, 46, -40, "10");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, 46, 40, "10");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, 46, 80, "20");
-    // RB02_AdvancedAttitude_DrawText(aaStatus->Lines, 46, 120, "30");
-    // RB02_AdvancedAttitude_DrawText(aaStatus->Lines, -46, -120, "30");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, -46, -80, "20");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, -46, -40, "10");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, -46, 40, "10");
-    RB02_AdvancedAttitude_DrawText(aaStatus->Lines, -46, 80, "20");
-    // RB02_AdvancedAttitude_DrawText(aaStatus->Lines, -46, 120, "30");
+    for (uint8_t i = 0; i < RB_AAT_LADDER_TEXTS; i++)
+    {
+        aaStatus->LadderTexts[i] = RB02_AdvancedAttitude_DrawText(aaStatus->Lines, ladderTexts[i].alongLine, ladderTexts[i].below, ladderTexts[i].text);
+    }
 
     if (aaStatus->lv_parent != NULL)
     {
