@@ -59,6 +59,13 @@ if /I "%TEMPLATE:~-2%"=="P4" (
   set "IDF_ARGS=-B build/esp32p4 -DIDF_TARGET=esp32p4 -DSDKCONFIG=build/esp32p4/sdkconfig -DJOINED_DISCORD=1"
   set "IDF_MODE=bootloader partition-table %IDF_MODE%"
 )
+rem Templates ending in USBHOST: a knob plugged into the USB port, with no console on it
+if /I "%TEMPLATE:~-7%"=="USBHOST" (
+  set "BUILD_DIR=build\usbhost"
+  set "IDF_TARGET=esp32s3"
+  set "IDF_ARGS=-B build/usbhost -DIDF_TARGET=esp32s3 -DSDKCONFIG=build/usbhost/sdkconfig -DRB_USB_HOST=1 -DJOINED_DISCORD=1"
+  set "IDF_MODE=bootloader partition-table %IDF_MODE%"
+)
 
 copy /Y "%SOURCE%" "main\RB\BuildMachine.h" >nul
 echo #define RB_VERSION "%VERSION%" >> "main\RB\BuildMachine.h"
@@ -152,6 +159,7 @@ for %%P in (18 19 20) do (
   call :build TOUCH-30hz-EMS-USB-2.8 "main\RB\BuildMachine-Template-RB-04-" "RB-04-" app %%P
 
   call :build NONTOUCH-30hz-GPS-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
+  call :build NONTOUCH-30hz-GPS-2.8-USBHOST "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
   call :build TOUCH-30hz-GPS-2.1 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
   call :build TOUCH-30hz-GPS-2.8 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app %%P
 

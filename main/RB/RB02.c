@@ -1421,7 +1421,7 @@ void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
     {
 #ifdef RB_ENABLE_NAV
       // RBP-015: a knob on the GPS port. Not from Bluetooth, and RB_Usb.c reads the USB line
-      RB_Nav_FeedUart(data, rxBytes, esp_timer_get_time());
+      RB_Nav_Feed(RB_NAV_PORT_UART, data, rxBytes, esp_timer_get_time());
 #endif
       if (nmeaCarryLen > 0)
       {
@@ -1489,7 +1489,7 @@ static void uart_fetch_nav(void)
 #endif
   if (rxBytes > 0)
   {
-    RB_Nav_FeedUart(data, rxBytes, esp_timer_get_time());
+    RB_Nav_Feed(RB_NAV_PORT_UART, data, rxBytes, esp_timer_get_time());
     NMEA_Hold(data, rxBytes);
   }
 }

@@ -102,10 +102,12 @@ void RB_Nav_Receive(RB_NavPort port, const uint8_t *line, uint16_t len, int64_t 
     portEXIT_CRITICAL(&queueMux);
 }
 
-void RB_Nav_FeedUart(const uint8_t *data, int len, int64_t nowUs)
+void RB_Nav_Feed(RB_NavPort port, const uint8_t *data, int len, int64_t nowUs)
 {
-    static uint8_t line[LINE_MAX_CHARS];
-    static uint8_t lineLen = 0; /* 0: no '$' yet */
+    static uint8_t lines[RB_NAV_PORTS][LINE_MAX_CHARS];
+    static uint8_t lengths[RB_NAV_PORTS]; /* 0: no '$' yet */
+    uint8_t *const line = lines[port];
+    uint8_t lineLen = lengths[port];
 
     for (int k = 0; k < len; k++)
     {
@@ -113,7 +115,7 @@ void RB_Nav_FeedUart(const uint8_t *data, int len, int64_t nowUs)
         if (c == '\r' || c == '\n')
         {
             if (lineLen > 0)
-                RB_Nav_Receive(RB_NAV_PORT_UART, line, lineLen, nowUs);
+                RB_Nav_Receive(port, line, lineLen, nowUs);
             lineLen = 0;
         }
         else if (c == '$')
@@ -123,12 +125,13 @@ void RB_Nav_FeedUart(const uint8_t *data, int len, int64_t nowUs)
         }
         else if (lineLen > 0)
         {
-            if (lineLen < sizeof(line))
+            if (lineLen < LINE_MAX_CHARS)
                 line[lineLen++] = c;
             else
                 lineLen = 0;
         }
     }
+    lengths[port] = lineLen;
 }
 
 RB_NavKey RB_Nav_Take(void)

@@ -46,6 +46,7 @@ idf_component_register(
                               "RB/RB_CmdGroups.c"
                               "RB/RB_CmdApply.c"
                               "RB/RB_Nav.c"
+                              "RB/RB_UsbHost.c"
                               "RB/RB02_SharedSettings.c"
                               "RB/Vendor.c"
                               "RB/madgwick.c"

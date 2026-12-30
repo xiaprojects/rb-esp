@@ -253,6 +253,10 @@ endif()
 rb_add_test(test_nav "${RB_MAIN}/RB/RB_Nav.c")
 target_compile_definitions(test_nav PRIVATE RB_ENABLE_NAV=1)
 
+# RBP-015: the knob on the USB port of an image that is the host, with Espressif's driver faked.
+# The test includes RB_UsbHost.c with the flag set, so it builds on every BuildMachine.h.
+rb_add_test(test_usbhost "${RB_MAIN}/RB/RB_Nav.c")
+
 # The console's $RBDIA parser and store, without the screen. The flag is forced, so it
 # builds on every BuildMachine.h.
 rb_add_test(test_rbdia "${RB_MAIN}/RB/RB02_RBDia.c")

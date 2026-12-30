@@ -53,7 +53,7 @@ function of it, add the declaration to the header and an empty one to the stub. 
 ## Build (firmware)
 
 There is no single build. `main/RB/BuildMachine.h` selects the product, display and feature
-set, and 74 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
+set, and 81 templates in `main/RB/BuildMachine-Template-*.h` are the supported combinations.
 The Windows `BuildMachine*.bat` scripts loop over them; on Linux use `BuildMachine-2.0.sh`
 (what CI runs), which takes glob patterns to build a subset:
 
@@ -118,7 +118,7 @@ ASAN_OPTIONS=detect_leaks=0 ./build/host-asan/test_traffic
 simulator, the dump1090 → `$PFLAA` converter, and how to add a suite. Read it before
 extending the tests; do not re-derive it.
 
-Current state: 20 suites (21 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
+Current state: 21 suites (22 with `test_traffic`) and no ignored test. Keep it that way — a new failure or a new ignore should be deliberate and
 mentioned.
 
 **`test_gps` compiles a slice of `RB02.c`**, cut out at configure time from the
@@ -188,6 +188,13 @@ backlight PWM and battery ADC. Never call `Set_EXIO()` on it. GPIO43/44 are RS48
 templates have no `RB_ENABLE_UART`. It has **no QMI8658** (footprint only): `QMI8658.c` detects that at
 init and skips the IMU, and its backlight PWM is active low.
 
+**The `*-USBHOST` images turn the USB port round** (`RB_ENABLE_USB_HOST`, RBP-015): the unit is the host of a
+knob (RB-11, RB-12) plugged into it. There is then no console, hello or `$RBCMD` on USB, `RB_ENABLE_CMD` is off, and
+only the BOOT button gets the unit back into flashing. `BuildMachine-2.0.*` builds them in `build/usbhost` with
+`-DRB_USB_HOST=1`, which adds `sdkconfig.defaults.usbhost` and the component `usbhost/` (Espressif's CDC driver); no
+other image has either. **Never set DTR or RTS on the knob**: they reset it. The driver is built without its
+`ESP_ERROR_CHECK()`, which would restart the unit when a knob is pulled out while it is being opened.
+
 **`RB_02_DISPLAY_35` (Waveshare ESP32-S3-Touch-LCD-3.5)** is a 320x480 SPI panel (ST7796), but the
 application still draws a 480x480 canvas (`RB_SCREEN_*` stay 480): `LVGL_Driver.c` reduces each stripe 3:2
 in the flush and centres it, and `FT6336.c` maps the touch back (`LVGL_Driver/RB_PanelScale.c`,
@@ -246,6 +253,7 @@ reference, and do not copy from it.
 | `RB_Cmd.c/.h`, `RB04_EmsBand.c/.h` | RBP-008: the `$RBCMD` parser and the limits of the engine colours. Pure, in every build. The engine bars use the colours |
 | `RB_CmdApply.c/.h`, `RB_CmdGroups.c` | `$RBCMD` obeyed, in every build (`RB_ENABLE_CMD`): the USB task parses, confirms and queues, `rb_increase_lvgl_tick()` applies. Never apply one in the USB task. `RB_Cmd_Groups()` is field 16 of the hello |
 | `RB_Nav.c/.h`, `RB02_Knob.c/.h` | RBP-015: a remote knob (`$RBCMD,NAV`), in every build but the RB-09 (`RB_ENABLE_NAV`). `RB_Nav.c` turns a USB line or the bytes of the GPS port into a key, never from Bluetooth; `RB02_Knob_Tick()` does it as the tap would, and answers the question on the screen. The screens that do not use the GPS read its port for the knob alone: `uart_fetch_nav()` |
+| `RB_UsbHost.c/.h` | RBP-015: finds, opens and closes the knob on the USB port of a `*-USBHOST` image, gives its bytes to `RB_Nav_Feed()`, never sends. Drops the first second, reopens after an error or 30 s of silence (`test_usbhost`) |
 | `RB02_SharedSettings.c/.h` | settings that a button and a command share. A new speed dial (`ARC`) waits here for the next power-on: the needle uses `degreeStart` ... `speedRed` at once, but the dial is drawn once |
 | `RB05_FlarmParser.c/.h` | `$PFLAA`/`$PFLAU` parser, traffic store, stream reassembly |
 | `RB05_Traffic.c`, `RB05_Radar.c` | traffic list and radar screens |
