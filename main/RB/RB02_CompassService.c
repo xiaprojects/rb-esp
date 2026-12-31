@@ -23,6 +23,7 @@
 #include "RB02_CompassService.h"
 #ifdef RB_ENABLE_MAG
 #include "RB02_Config.h"
+#include "RB02_GUIHelpers.h"
 #include "RB_Mag.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -552,7 +553,29 @@ static void publish(const float raw[3], bool haveRaw)
     portEXIT_CRITICAL(&snapshotMux);
 }
 
-void RB02_CompassService_Loop(void)
+/* RBP-021-20: how a calibration or a swing ended, once, whoever started it. After publish(): an
+ * ACCEPT sent as the answer finds the result */
+static void tell_result(void)
+{
+    static RB02_CompassCalState told = RB02_COMPASS_CAL_IDLE;
+    if (calState == told || (pendingCommands & RB02_COMPASS_CMD_CAL_CANCEL) != 0)
+        return;
+    told = calState;
+    bool ready = calState == RB02_COMPASS_CAL_FIT_READY;
+    if (!ready && calState != RB02_COMPASS_CAL_FIT_REJECTED)
+        return;
+#ifndef RB_HOST_SIM
+    if (!usb_serial_jtag_is_connected()) /* as dump_samples() */
+        return;
+#endif
+    char buf[96];
+    snprintf(buf, sizeof(buf), "$RBDIA,%d,MAG,%s %s%s", ready ? 0 : 1,
+             calSwing ? "swing" : calLevel ? "level calibration" : calTurn ? "aircraft turn" : "calibration",
+             ready ? "OK; ACCEPT to keep it" : "failed: ", ready ? "" : RB02_Compass_FitName(fitResult));
+    printf("%s*%02X\n", buf, nmeaChecksum(buf));
+}
+
+static void run_loop(void)
 {
     execute_commands();
 
@@ -664,6 +687,12 @@ void RB02_CompassService_Loop(void)
         }
     }
     publish(raw, true);
+}
+
+void RB02_CompassService_Loop(void)
+{
+    run_loop();
+    tell_result();
 }
 
 void RB02_CompassService_Snapshot(RB02_CompassSnapshot *out)
