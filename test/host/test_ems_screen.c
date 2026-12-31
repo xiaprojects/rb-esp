@@ -552,6 +552,43 @@ void test_numbers_are_white_when_the_data_stops(void)
     COLOUR(RED, TOP_LEFT);
 }
 
+/* The bars follow the same rule: white under the INOP sign, all the rest stays, and back. Covers: RBP-008-39 */
+void test_bars_are_white_when_the_data_stops(void)
+{
+    RB04_EMSData source = data, now;
+    for (int k = 0; k < RB_EMS_VERTICAL_BARS_NUMBER; k++)
+    {
+        source.chtCelsius[k] = 170; /* yellow, never set */
+        source.egtCelsius[k] = 700; /* green */
+    }
+    source.chtAvailable = 0x0D; /* CHT2 is lost */
+    for (int k = 1; k <= 100; k++)
+    {
+        RB04_EMS_TakeForDisplay(&source, &now);
+        RB04_EMS_Tick(&status, &now);
+        bool live = k <= RB04_EMS_OBSOLETE_TICKS;
+        TEST_ASSERT_EQUAL_HEX16(live ? YELLOW : WHITE, CHT1->barFill->bg.full);
+        TEST_ASSERT_EQUAL_HEX16(live ? GREEN : WHITE, EGT1->barFill->bg.full);
+        TEST_ASSERT_EQUAL_STRING("170°", CHT1->label->text);
+        TEST_ASSERT_EQUAL_INT(130 - CHT1->barFill->h, CHT1->maxLine->y);
+        TEST_ASSERT_INT_WITHIN(1, old_height(1, 170), CHT1->barFill->h);
+        TEST_ASSERT_EQUAL_STRING("---", ui->verticalBars[2].label->text);
+        TEST_ASSERT_EQUAL_INT(0, ui->verticalBars[2].barFill->h);
+    }
+    TEST_ASSERT_TRUE(RB04_EMS_SetScale(RB04_EMS_CHT, &ROTAX)); /* a new scale does not colour it */
+    TEST_ASSERT_EQUAL_HEX16(WHITE, CHT1->barFill->bg.full);
+    status.ui.displayFarenheit = 1; /* nor does the other unit */
+    RB04_EMS_TakeForDisplay(&source, &now);
+    RB04_EMS_Tick(&status, &now);
+    TEST_ASSERT_EQUAL_HEX16(WHITE, CHT1->barFill->bg.full);
+    TEST_ASSERT_EQUAL_STRING("338°", CHT1->label->text);
+    source.obsoleteData = 0; /* a sentence, with the same values */
+    RB04_EMS_TakeForDisplay(&source, &now);
+    RB04_EMS_Tick(&status, &now);
+    TEST_ASSERT_EQUAL_HEX16(RED, CHT1->barFill->bg.full);
+    TEST_ASSERT_EQUAL_HEX16(GREEN, EGT1->barFill->bg.full);
+}
+
 /* Before the first sentence nothing looks like a reading */
 void test_numbers_before_the_first_tick(void)
 {
@@ -751,6 +788,7 @@ int main(void)
     RUN_TEST(test_new_limits_change_the_colour_at_once);
     RUN_TEST(test_number_of_a_lost_sensor_is_white);
     RUN_TEST(test_numbers_are_white_when_the_data_stops);
+    RUN_TEST(test_bars_are_white_when_the_data_stops);
     RUN_TEST(test_numbers_before_the_first_tick);
     RUN_TEST(test_another_gauge_in_the_same_place);
     RUN_TEST(test_another_gauge_with_the_same_value);

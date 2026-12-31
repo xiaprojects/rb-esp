@@ -149,6 +149,19 @@ static lv_color_t RB04_EMS_BandColor(RB04_EmsBand band)
     return lv_color_make(255, 255, 255);
 }
 
+/* White is the safe colour: a green gauge from a source that stopped is worse than no colour */
+static bool RB04_EMS_IsLive(const RB04_EMSStatus *emsStatus)
+{
+    return emsStatus->data.obsoleteData <= RB04_EMS_OBSOLETE_TICKS;
+}
+
+static RB04_EmsBand RB04_EMS_BarBand(const RB04_EMSStatus *emsStatus, int index, int16_t celsius)
+{
+    if (!RB04_EMS_IsLive(emsStatus))
+        return RB04_BAND_WHITE;
+    return RB04_EmsScale_Band(&emsScale[RB04_EMS_KindOfBar(index)], celsius);
+}
+
 /* The numbers beside the bars of one kind, in the unit shown */
 static void RB04_EMS_DrawTicks(RB04_EMSStatus *emsStatus, RB04_EmsBarKind kind)
 {
@@ -216,7 +229,7 @@ static void RB04_EMS_DrawBar(RB04_EMSStatus *emsStatus, int index)
     lv_obj_set_size(w->barFill, RB_EMS_VERTICAL_BAR_WIDTH, fillH);
     lv_obj_align(w->barFill, LV_ALIGN_CENTER, 0, bar_h / 2 - fillH / 2);
 
-    w->band = RB04_EmsScale_Band(scale, w->celsius);
+    w->band = RB04_EMS_BarBand(emsStatus, index, w->celsius);
     lv_obj_set_style_bg_color(w->barFill, RB04_EMS_BandColor(w->band), 0);
 
     if (w->label)
@@ -297,11 +310,10 @@ static void RB04_EMS_DrawNumber(RB04_EMSStatus *emsStatus, RB04_EMSSWidget *w)
     bool available = RB04_EMS_AVAILABLE(data->emsAvailable, reading->field);
     int32_t value = RB04_EMS_Value(data, reading->field);
 
-    /* White is the safe colour: a green number from a source that stopped is worse than no colour */
     RB04_EmsBand band = RB04_BAND_WHITE;
     if (reading->limits != RB04_GAUGES)
         band = RB04_EmsLimits_Band(reading->limits, &emsLimits[reading->limits],
-                                   available && data->obsoleteData <= RB04_EMS_OBSOLETE_TICKS,
+                                   available && RB04_EMS_IsLive(emsStatus),
                                    (int16_t)(value > INT16_MAX ? INT16_MAX : value));
     if (w->band != band)
     {
@@ -646,7 +658,7 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
         w->celsius = tempC;
 
         /* Optimization: skip redraw for small fluctuations (<4°F), never for another colour */
-        if (w->value != 0 && w->value != RB04_EMS_VALUE_INOP && w->band == RB04_EmsScale_Band(&emsScale[kind], tempC))
+        if (w->value != 0 && w->value != RB04_EMS_VALUE_INOP && w->band == RB04_EMS_BarBand(emsStatus, i, tempC))
         {
             int16_t d = tempF - w->value;
             if (d < 0)
