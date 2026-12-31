@@ -255,7 +255,8 @@ void app_main(void)
 #ifdef RB_ENABLE_UART
     // 1.0.9
     // Install the UART Driver as soon as possible
-    uart_driver_install(UART_N, 256, 0, 0, NULL, 0);
+    // #176 256 bytes are 22 ms at 115200: less than one turn of the main loop
+    uart_driver_install(UART_N, 2048, 0, 0, NULL, 0);
     // Set PIN for Waveshare 2.8" Round based on Wiki Schematics
     uart_set_pin(UART_N, UART_PIN_NO_CHANGE, RXD_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 #endif

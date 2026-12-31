@@ -24,6 +24,7 @@
 #include "fixture_lines.h"
 #include "RB02_Config.h"
 #include "RB02_GUIHelpers.h"
+#include "RB02_GpsRate.h"
 #include "RB02_RBDia.h"
 #include "RB_Nav.h"
 
@@ -141,7 +142,7 @@ void setUp(void)
     GPSDT = 0;
     GPSLastSpeedKmhReceivedTick = -20000000; /* RB02.c's initial value */
     nmeaCarryLen = 0; /* the partial sentence NMEA_ParseBuffer() keeps between reads */
-    GPSLastFixMsOfDay = -1; /* UTC of the last fix the compensation used */
+    RB02_GpsRate_Init(&GPSRealRate);
     FusionAHRSDeltaTrackFromGPS = 0;
     GPSLastTrack = 0;
     GPSLastSpeedKmhForAttitudeComponesation = 0;
@@ -424,6 +425,90 @@ void test_no_compensation_without_a_usable_time_step(void)
     setUp();
     feed_at_ms(10000, nmea("GNRMC,134510.00,A,3427.18000,S,05835.40000,W,40.000,52.10,271026,,,A"));
     TEST_ASSERT_EQUAL_FLOAT(0.0f, GPSAccelerationForAttitudeCompensation);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, GPSLateralYAcceleration);
+}
+
+/* ---- #176: a receiver that sends the same fix again ------------------------------ */
+
+/* A turn of 6 deg/s at 100 kt. The receiver sends every `periodMs`; its position, and its speed and track, are new
+ * every `posMs` and `velMs`. Returns the largest lateral g after the first 3 s; the smallest in *least. */
+static float fly_turn(int periodMs, int posMs, int velMs, int totalMs, float *least)
+{
+    float most = 0;
+    *least = 9;
+    for (int t = 0; t <= totalMs; t += periodMs) {
+        int p = t / posMs * posMs, v = t / velMs * velMs;
+        char body[128];
+        snprintf(body, sizeof(body), "GNRMC,1345%02d.%02d,A,34%08.5f,S,058%08.5f,W,100.000,%.2f,271026,,,A", t / 1000,
+                 t % 1000 / 10, 20.0 + p * 0.00001, 30.0 + p * 0.00001, 10.0 + 6.0 * v / 1000);
+        feed_at_ms(10000 + t, nmea(body));
+        if (t > 3000) {
+            if (GPSLateralYAcceleration > most) most = GPSLateralYAcceleration;
+            if (GPSLateralYAcceleration < *least) *least = GPSLateralYAcceleration;
+        }
+    }
+    return most;
+}
+
+void test_the_turn_is_the_same_whatever_the_receiver_sends(void)
+{
+    static const struct { const char *why; int period, pos, vel; float real; } cases[] = {
+        { "real 1 Hz", 1000, 1000, 1000, 1 },
+        { "real 5 Hz", 200, 200, 200, 5 },
+        { "real 10 Hz", 100, 100, 100, 10 },
+        { "10 Hz, new once per second", 100, 1000, 1000, 1 },
+        { "10 Hz, new five times", 100, 200, 200, 5 },
+        { "10 Hz, position extrapolated", 100, 100, 1000, 10 },
+    };
+    const float expected = (100.0f * 1.852f / 3.6f) * (6.0f * 3.14159265f / 180.0f) / 9.81f;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        setUp();
+        float least, most = fly_turn(cases[i].period, cases[i].pos, cases[i].vel, 12000, &least);
+        TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.01f, expected, most, cases[i].why);
+        TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.01f, expected, least, cases[i].why);
+        TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.01f, cases[i].real, GPSRealRate.realRate, cases[i].why);
+        TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.01f, 1000.0f / cases[i].period, GPSRealRate.sentRate, cases[i].why);
+    }
+}
+
+void test_a_fix_repeated_for_too_long_is_dropped(void)
+{
+    float least;
+    fly_turn(100, 100, 100, 5000, &least);
+    TEST_ASSERT_TRUE(GPSLateralYAcceleration > 0.5f);
+    /* The same fix from now on: with a time that goes on, and with one that stands still */
+    for (int frozen = 0; frozen < 2; frozen++) {
+        setUp();
+        fly_turn(100, 100, 100, 5000, &least);
+        for (int t = 100; t <= 2000; t += 100) {
+            char body[128];
+            int utc = frozen ? 5000 : 5000 + t;
+            snprintf(body, sizeof(body), "GNRMC,1345%02d.%02d,A,34%08.5f,S,058%08.5f,W,100.000,40.00,271026,,,A", utc / 1000,
+                     utc % 1000 / 10, 20.05, 30.05);
+            feed_at_ms(15000 + t, nmea(body));
+            if (t <= 1500)
+                TEST_ASSERT_TRUE(GPSLateralYAcceleration > 0.5f);
+            else
+                TEST_ASSERT_EQUAL_FLOAT(0.0f, GPSLateralYAcceleration);
+        }
+    }
+}
+
+void test_the_rate_is_unknown_at_rest_and_after_a_gap(void)
+{
+    char body[128];
+    for (int t = 0; t <= 5000; t += 100) {
+        snprintf(body, sizeof(body), "GNRMC,1345%02d.%02d,A,3420.00000,S,05830.00000,W,0.010,,271026,,,A", t / 1000, t % 1000 / 10);
+        feed_at_ms(10000 + t, nmea(body));
+    }
+    TEST_ASSERT_EQUAL_FLOAT(-1.0f, GPSRealRate.realRate);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, GPSRealRate.sentRate);
+    float least;
+    setUp();
+    fly_turn(100, 100, 100, 5000, &least);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, GPSRealRate.realRate);
+    feed_at_ms(30000, nmea("GNRMC,134530.00,A,3421.00000,S,05831.00000,W,100.000,40.00,271026,,,A"));
+    TEST_ASSERT_EQUAL_FLOAT(-1.0f, GPSRealRate.realRate);
     TEST_ASSERT_EQUAL_FLOAT(0.0f, GPSLateralYAcceleration);
 }
 
@@ -1063,6 +1148,9 @@ int main(void)
     RUN_TEST(test_late_read_uses_the_fix_time_step);
     RUN_TEST(test_compensation_step_across_midnight);
     RUN_TEST(test_no_compensation_without_a_usable_time_step);
+    RUN_TEST(test_the_turn_is_the_same_whatever_the_receiver_sends);
+    RUN_TEST(test_a_fix_repeated_for_too_long_is_dropped);
+    RUN_TEST(test_the_rate_is_unknown_at_rest_and_after_a_gap);
 
     RUN_TEST(test_parse_buffer_picks_rmc_and_gga_out_of_a_burst);
     RUN_TEST(test_parse_buffer_accepts_gp_and_gn_talkers);
