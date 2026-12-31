@@ -19,10 +19,14 @@
 #include "QMI8658.h"
 #include "RB02_AttitudeMath.h"
 #include "RB02_AttitudeSnapshot.h"
-#include "RB02_CompassService.c" /* for calState and settings */
+#include "RB02_CompassStore.h"
+#include "RB_Mag.h"
+#include "RB02_Config.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 
 /* What the device prints, line by line */
-static char printed[2048];
+static char printed[1 << 17]; /* a calibration prints its samples too */
 static int capture(const char *fmt, ...)
 {
     size_t at = strlen(printed);
@@ -33,6 +37,7 @@ static int capture(const char *fmt, ...)
     return n;
 }
 #define printf capture
+#include "RB02_CompassService.c" /* for calState and settings */
 #include "RB_CmdApply.c"
 #undef printf
 
@@ -119,6 +124,8 @@ bool RB_Cmd_Obeys(RB_CmdId id) { return obeys(id); }
 
 /* ---- Steps ------------------------------------------------------------------- */
 #define QMC 0x2C
+static const RB02_CompassCal TRUTH = {.valid = true, .offset = {12, -8, 20}, .scale = {46, 46, 46}};
+static RB02_CompassCal chipIs; /* what the chip reads: its offset and scale */
 static int64_t clockUs;
 
 /* A line, with its checksum, as RB_Usb.c gives it */
@@ -256,6 +263,8 @@ void setUp(void)
     RB02_ScreenCodeRegister(0, "SPD");
     RB02_ScreenCodeRegister(1, "ALT");
     RB02_ScreenCodeRegister(2, "TRK");
+    chipIs = TRUTH;
+    AttitudePitch = AttitudeRoll = AttitudeYaw = 0;
     chip(true);
     RB02_Gyro_CreateScreen(lv_obj_create(NULL));
     fake_qmi8658_reset();
@@ -478,6 +487,237 @@ void test_compass_commands_keep_their_order(void)
         loop();
     }
     TEST_ASSERT_TRUE(settings.cal.valid);
+}
+
+/* ---- how a compass calibration ends: RBP-021-20 --------------------------------- */
+
+/* One turn of the driver task with the unit in this attitude */
+static void stand(double heading, double pitch, double roll)
+{
+    const double d = 0.017453292519943295, dip = 59 * d;
+    double h = heading * d, p = pitch * d, r = roll * d;
+    double a[3] = {cos(h) * cos(dip), -sin(h) * cos(dip), sin(dip)};
+    double b[3] = {cos(p) * a[0] - sin(p) * a[2], a[1], sin(p) * a[0] + cos(p) * a[2]};
+    double body[3] = {b[0], cos(r) * b[1] + sin(r) * b[2], -sin(r) * b[1] + cos(r) * b[2]};
+    float m[3][3];
+    RB02_Compass_MountMatrix(RB02_COMPASS_MOUNTING_DEFAULT, m);
+    static int k;
+    k++;
+    for (int c = 0; c < 3; c++)
+    {
+        double chip = m[0][c] * body[0] + m[1][c] * body[1] + m[2][c] * body[2];
+        double ut = chip * chipIs.scale[c] + chipIs.offset[c] + ((k + c) % 3) * 0.05; /* never frozen */
+        int16_t raw = (int16_t)lrint(ut * 37.5);
+        fake_mag_bus_set_reg(QMC, (uint8_t)(1 + 2 * c), (uint8_t)(raw & 0xFF));
+        fake_mag_bus_set_reg(QMC, (uint8_t)(2 + 2 * c), (uint8_t)((uint16_t)raw >> 8));
+    }
+    AttitudeYaw = (float)-heading;
+    AttitudePitch = (float)pitch;
+    AttitudeRoll = (float)roll;
+    loop();
+}
+/* A turn left and one right, banked, until the samples are complete */
+static void turn_banked(void)
+{
+    for (int side = -1; side <= 1; side += 2)
+    {
+        for (int i = -60; i < 0 && calState == RB02_COMPASS_CAL_COLLECTING; i++)
+            stand(0, 0, side < 0 ? -30 : i + 30); /* rolls over slowly between the turns */
+        for (int i = 0; i < 2400 && calState == RB02_COMPASS_CAL_COLLECTING; i++)
+            stand(side * i * 0.15, 8 * sin(i * 0.007854), side * 30);
+    }
+}
+static void turn_flat(void)
+{
+    for (int i = 0; i <= 900 && calState == RB02_COMPASS_CAL_COLLECTING && !levelRocking; i++)
+        stand(i * 0.5, 1.5 * sin(i * 0.05), 1.5 * cos(i * 0.03));
+}
+static void tilt_all_ways(void)
+{
+    for (int i = 0; i < 4000 && calState == RB02_COMPASS_CAL_COLLECTING; i++)
+        stand(i * 0.3, 25 * sin(i * 0.02), 25 * cos(i * 0.02));
+}
+
+/* The $RBDIA of the compass among all that was printed: exactly this one, or none (NULL) */
+static void told(int level, const char *text)
+{
+    static char got[1024];
+    char want[REPLY_SIZE + 8] = "";
+    got[0] = 0;
+    for (const char *p = printed; (p = strstr(p, "$RBDIA,")) != NULL; p++)
+        if (strncmp(p + 8, ",MAG,", 5) == 0)
+            strncat(got, p, strcspn(p, "\n") + 1);
+    if (text != NULL)
+    {
+        snprintf(want, sizeof(want), "$RBDIA,%d,MAG,%s", level, text);
+        snprintf(want + strlen(want), 6, "*%02X\n", nmeaChecksum(want));
+        TEST_ASSERT_LESS_OR_EQUAL_INT_MESSAGE(62, strlen(text), "RB-01 cuts it");
+        TEST_ASSERT_NULL(strpbrk(text, ",*$"));
+    }
+    TEST_ASSERT_EQUAL_STRING(want, got);
+}
+static void more_turns(void)
+{
+    for (int i = 0; i < 200; i++)
+        stand(i, 0, 20);
+}
+/* As run(), and forgets what was printed. The unit stands where the next turn starts: the field does not jump */
+static void begin(const char *body)
+{
+    bool level = strcmp(body, "MAGCAL,LEVEL") == 0;
+    for (int i = 0; i < 40; i++)
+        stand(0, 0, level ? 1.5 : -30);
+    printed[0] = 0;
+    run(body);
+    expect(body, NULL, 0, NULL);
+    printed[0] = 0;
+}
+
+/* Covers: RBP-021-20 */
+void test_a_good_ground_calibration_says_that_it_waits_for_accept(void)
+{
+    begin("MAGCAL,GROUND");
+    turn_banked();
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_CAL_FIT_READY, calState);
+    told(0, "calibration OK; ACCEPT to keep it");
+    more_turns();
+    told(0, "calibration OK; ACCEPT to keep it"); /* once */
+    TEST_ASSERT_FALSE(settings.cal.valid);
+    printed[0] = 0;
+    run("MAGCAL,ACCEPT");
+    expect("MAGCAL,ACCEPT", NULL, 0, NULL); /* the right time to say it: ACCEPT is not refused */
+    TEST_ASSERT_TRUE(settings.cal.valid);
+    TEST_ASSERT_FLOAT_WITHIN(1.0f, 12, settings.cal.offset[0]);
+    more_turns();
+    told(0, NULL);
+}
+
+/* Covers: RBP-021-20 */
+void test_an_inflight_calibration_says_how_it_ended(void)
+{
+    begin("MAGCAL,START");
+    turn_banked(); /* no GPS speed: no samples */
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_CAL_COLLECTING, calState);
+    told(0, NULL);
+    Operative_GPS = 1;
+    status.NMEA_DATA.speed = 180;
+    turn_banked();
+    told(0, "calibration OK; ACCEPT to keep it");
+}
+
+/* Covers: RBP-021-20 */
+void test_a_failed_calibration_says_why(void)
+{
+    chipIs.scale[2] = 1; /* a dead axis */
+    begin("MAGCAL,GROUND");
+    turn_banked();
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_CAL_FIT_REJECTED, calState);
+    told(1, "calibration failed: Z AXIS NOT MOVING");
+    more_turns();
+    told(1, "calibration failed: Z AXIS NOT MOVING");
+    /* The next one speaks again, also with the same reason */
+    begin("MAGCAL,GROUND");
+    turn_banked();
+    told(1, "calibration failed: Z AXIS NOT MOVING");
+}
+
+/* The flat turn alone is not the end. Covers: RBP-021-20 */
+void test_a_level_calibration_speaks_after_the_rocking(void)
+{
+    begin("MAGCAL,LEVEL");
+    turn_flat();
+    TEST_ASSERT_TRUE(levelRocking);
+    told(0, NULL);
+    tilt_all_ways();
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_CAL_FIT_READY, calState);
+    told(0, "level calibration OK; ACCEPT to keep it");
+}
+
+/* Covers: RBP-021-20 */
+void test_a_failed_level_calibration_says_why(void)
+{
+    begin("MAGCAL,LEVEL");
+    turn_flat();
+    chipIs.offset[0] += 40; /* iron came near after the turn */
+    tilt_all_ways();
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_CAL_FIT_REJECTED, calState);
+    told(1, "level calibration failed: TILT UNCLEAR");
+}
+
+/* The buttons of the Setup page. Covers: RBP-021-20 */
+void test_a_calibration_from_the_screen_speaks_too(void)
+{
+    begin("MAGCAL,CANCEL");
+    RB02_CompassService_Command(RB02_COMPASS_CMD_CAL_START_GROUND);
+    loop();
+    turn_banked();
+    told(0, "calibration OK; ACCEPT to keep it");
+    RB02_CompassService_Command(RB02_COMPASS_CMD_CAL_ACCEPT);
+    loop();
+    printed[0] = 0;
+    /* A swing with two points: ACCEPT ends it, a second one keeps it */
+    RB02_CompassService_Command(RB02_COMPASS_CMD_SWING_START);
+    loop();
+    for (int point = 0; point < 2; point++)
+    {
+        for (int i = 0; i < 60; i++)
+            stand(point * 90, 0, 0);
+        RB02_CompassService_Command(RB02_COMPASS_CMD_SWING_MARK);
+        for (int i = 0; i < 60; i++)
+            stand(point * 90, 0, 0);
+    }
+    TEST_ASSERT_EQUAL_INT(2, swingNext);
+    told(0, NULL);
+    RB02_CompassService_Command(RB02_COMPASS_CMD_CAL_ACCEPT);
+    loop();
+    told(0, "swing OK; ACCEPT to keep it");
+}
+
+/* Covers: RBP-021-20 */
+void test_nothing_is_said_after_a_cancel(void)
+{
+    begin("MAGCAL,GROUND");
+    for (int i = 0; i < 1000; i++)
+        stand(-i * 0.15, 0, -30);
+    begin("MAGCAL,CANCEL");
+    turn_banked();
+    more_turns();
+    told(0, NULL);
+    /* A result that was waiting */
+    begin("MAGCAL,GROUND");
+    turn_banked();
+    begin("MAGCAL,CANCEL");
+    more_turns();
+    told(0, NULL);
+}
+
+/* CANCEL arrives while the driver task computes the fit: the confirmation is out already */
+void test_a_cancel_that_meets_the_result(void)
+{
+    calState = RB02_COMPASS_CAL_FIT_READY;
+    RB02_CompassService_Command(RB02_COMPASS_CMD_CAL_CANCEL);
+    tell_result();
+    told(0, NULL);
+    loop();
+    TEST_ASSERT_EQUAL_INT(RB02_COMPASS_CAL_IDLE, calState);
+    more_turns();
+    told(0, NULL);
+}
+
+/* Covers: RBP-021-20 */
+void test_started_twice_speaks_once(void)
+{
+    begin("MAGCAL,GROUND");
+    for (int i = 0; i < 1000; i++)
+        stand(-i * 0.15, 0, -30);
+    begin("MAGCAL,GROUND");
+    turn_banked();
+    told(0, "calibration OK; ACCEPT to keep it");
+    /* Started again with a result waiting: a new result, a new message */
+    begin("MAGCAL,GROUND");
+    told(0, NULL);
+    turn_banked();
+    told(0, "calibration OK; ACCEPT to keep it");
 }
 
 /* Covers: RBP-008-30 */
@@ -834,6 +1074,15 @@ int main(void)
     RUN_TEST(test_a_chip_lost_during_a_calibration_can_still_be_cancelled);
     RUN_TEST(test_magcal_accept_needs_a_finished_fit);
     RUN_TEST(test_compass_commands_keep_their_order);
+    RUN_TEST(test_a_good_ground_calibration_says_that_it_waits_for_accept);
+    RUN_TEST(test_an_inflight_calibration_says_how_it_ended);
+    RUN_TEST(test_a_failed_calibration_says_why);
+    RUN_TEST(test_a_level_calibration_speaks_after_the_rocking);
+    RUN_TEST(test_a_failed_level_calibration_says_why);
+    RUN_TEST(test_a_calibration_from_the_screen_speaks_too);
+    RUN_TEST(test_nothing_is_said_after_a_cancel);
+    RUN_TEST(test_a_cancel_that_meets_the_result);
+    RUN_TEST(test_started_twice_speaks_once);
     RUN_TEST(test_magmount_clears_the_skew);
     RUN_TEST(test_hdg_all_nine_changes);
     RUN_TEST(test_hdg_gyr_without_an_attitude);
