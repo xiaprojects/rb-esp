@@ -2580,6 +2580,13 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
   RB02_GPS_CheckTimeout();
 #endif
 
+#ifdef RB_ENABLE_EMS
+  // On every page: the engine data gets old also while another page is on the screen, so that the
+  // EMS page never opens with the colours of a source that has stopped
+  RB04_EMSData emsNow;
+  RB04_EMS_TakeForDisplay(&singletonConfig()->lastEmsData, &emsNow);
+#endif
+
   switch (((lv_tabview_t *)tv)->tab_cur)
   {
 
@@ -2723,8 +2730,6 @@ void rb_increase_lvgl_tick(lv_timer_t *t)
 #ifdef RB_ENABLE_EMS
   case RB02_TAB_EMS:
   {
-    RB04_EMSData emsNow;
-    RB04_EMS_TakeForDisplay(&singletonConfig()->lastEmsData, &emsNow);
     RB04_EMS_Tick(singletonConfig(), &emsNow);
     if (emsNow.obsoleteData > RB04_EMS_OBSOLETE_TICKS)
     {

@@ -42,6 +42,32 @@
 /* A gauge whose sensor sent an empty field: shows "---", never 0 or the last value */
 #define RB04_EMS_VALUE_INOP INT16_MIN
 
+/* One gauge that a place of the screen can show as a number */
+typedef enum
+{
+    RB04_FORMAT_WHOLE,
+    RB04_FORMAT_TEMPERATURE, /* C, shown in the unit chosen */
+    RB04_FORMAT_TENTHS,
+} RB04_EmsFormat;
+typedef struct
+{
+    const char *name;
+    uint8_t field;        /* RB04_EMS_FIELD_* */
+    RB04_EmsFormat format;
+    RB04_EmsGauge limits; /* RB04_GAUGES: it has none */
+} RB04_EmsReading;
+
+static const RB04_EmsReading READING_OIL_T = {"OIL", RB04_EMS_FIELD_OIL_T, RB04_FORMAT_TEMPERATURE, RB04_OILT};
+static const RB04_EmsReading READING_OIL_P = {"OIL P", RB04_EMS_FIELD_OIL_P, RB04_FORMAT_WHOLE, RB04_OILP};
+static const RB04_EmsReading READING_MAP = {"MAP", RB04_EMS_FIELD_MAP, RB04_FORMAT_WHOLE, RB04_MAP};
+static const RB04_EmsReading READING_OUT_T = {"OUT TEMP.", RB04_EMS_FIELD_OUT_T, RB04_FORMAT_TEMPERATURE, RB04_GAUGES};
+static const RB04_EmsReading READING_VOLT = {"VOLT", RB04_EMS_FIELD_BATTERY, RB04_FORMAT_TENTHS, RB04_VOLT};
+static const RB04_EmsReading READING_RPM = {"RPM", RB04_EMS_FIELD_RPM, RB04_FORMAT_WHOLE, RB04_RPM};
+
+/* The pilot's choice, stored. 0 is the screen as it always was */
+#define RB04_CHOICE_OIL_P 0x01 /* top left */
+#define RB04_CHOICE_VOLT 0x02  /* bottom left */
+
 typedef struct
 {
     lv_obj_t *label;
@@ -53,6 +79,7 @@ typedef struct
     int16_t maxValue;  /* C */
     int16_t celsius;   /* the last reading of a bar, also when it was not drawn */
     RB04_EmsBand band; /* the colour drawn */
+    const RB04_EmsReading *reading; /* a number: what it shows */
     int16_t value;
     float valueAverage;
 
@@ -68,11 +95,15 @@ typedef struct
     lv_obj_t *unit;
     lv_obj_t *ticks[2][RB_EMS_TICKS]; /* the scale numbers, per RB04_EmsBarKind, from the top */
     uint8_t fahrenheit;               /* the unit they are written in */
+    uint8_t choice;                   /* RB04_CHOICE_* */
+    RB04_EMSData data;                /* of the last tick, for a change between two ticks */
 
 } RB04_EMSStatus;
 
 /* In use, per RB04_EmsBarKind */
 static RB04_EmsScale emsScale[2];
+/* In use, per RB04_EmsGauge, also of the gauges not selected */
+static RB04_EmsLimits emsLimits[RB04_GAUGES];
 
 /* We display pairs: CHT1, EGT1, CHT2, EGT2, ... so even indexes are CHTs. */
 static RB04_EmsBarKind RB04_EMS_KindOfBar(int index)
@@ -234,6 +265,118 @@ bool RB04_EMS_SetScale(RB04_EmsBarKind kind, const RB04_EmsScale *scale)
     return true;
 }
 
+static int32_t RB04_EMS_Value(const RB04_EMSData *data, uint8_t field)
+{
+    switch (field)
+    {
+    case RB04_EMS_FIELD_OIL_T:
+        return data->oilTemperature;
+    case RB04_EMS_FIELD_OIL_P:
+        return data->oilPressure;
+    case RB04_EMS_FIELD_MAP:
+        return data->manifoldPressure;
+    case RB04_EMS_FIELD_OUT_T:
+        return data->outTemperature;
+    case RB04_EMS_FIELD_RPM:
+        return data->rpm;
+    case RB04_EMS_FIELD_BATTERY:
+        return (int16_t)data->batteryVoltage; /* a negative one was stored unsigned */
+    default:
+        return 0;
+    }
+}
+
+/* One of the four numbers. The text is written only when the value changes, the colour also when the
+ * limits change, and when the data stops or comes back */
+static void RB04_EMS_DrawNumber(RB04_EMSStatus *emsStatus, RB04_EMSSWidget *w)
+{
+    const RB04_EmsReading *reading = w->reading;
+    const RB04_EMSData *data = &emsStatus->data;
+    if (w->display == NULL || reading == NULL)
+        return;
+    bool available = RB04_EMS_AVAILABLE(data->emsAvailable, reading->field);
+    int32_t value = RB04_EMS_Value(data, reading->field);
+
+    /* White is the safe colour: a green number from a source that stopped is worse than no colour */
+    RB04_EmsBand band = RB04_BAND_WHITE;
+    if (reading->limits != RB04_GAUGES)
+        band = RB04_EmsLimits_Band(reading->limits, &emsLimits[reading->limits],
+                                   available && data->obsoleteData <= RB04_EMS_OBSOLETE_TICKS,
+                                   (int16_t)(value > INT16_MAX ? INT16_MAX : value));
+    if (w->band != band)
+    {
+        lv_obj_set_style_text_color(w->display, RB04_EMS_BandColor(band), 0);
+        w->band = band;
+    }
+
+    if (!available)
+    {
+        if (w->value != RB04_EMS_VALUE_INOP)
+        {
+            lv_label_set_text(w->display, "---");
+            w->value = RB04_EMS_VALUE_INOP;
+        }
+        return;
+    }
+    if (w->value == (int16_t)value)
+        return;
+    char buf[32];
+    if (reading->format == RB04_FORMAT_TENTHS)
+        snprintf(buf, sizeof(buf), "%s%d.%d", value < 0 ? "-" : "", abs((int)value) / 10, abs((int)value) % 10);
+    else if (reading->format == RB04_FORMAT_WHOLE)
+        snprintf(buf, sizeof(buf), "%d", (int)value);
+    else if (emsStatus->fahrenheit)
+        snprintf(buf, sizeof(buf), "%d°", (int)(value * 9.0f / 5.0f + 32.0f + 0.5f));
+    else
+        snprintf(buf, sizeof(buf), "%d°", (int)value);
+    lv_label_set_text(w->display, buf);
+    w->value = (int16_t)value;
+}
+
+static void RB04_EMS_DrawNumbers(RB04_EMSStatus *emsStatus)
+{
+    RB04_EMS_DrawNumber(emsStatus, &emsStatus->topLeft);
+    RB04_EMS_DrawNumber(emsStatus, &emsStatus->topRight);
+    RB04_EMS_DrawNumber(emsStatus, &emsStatus->bottomLeft);
+    RB04_EMS_DrawNumber(emsStatus, &emsStatus->bottomRight);
+}
+
+/* Another gauge in the same place: label, number and colour together */
+static void RB04_EMS_Select(RB04_EMSStatus *emsStatus, RB04_EMSSWidget *w, const RB04_EmsReading *reading)
+{
+    if (w->reading == reading)
+        return;
+    w->reading = reading;
+    w->value = RB04_EMS_VALUE_NONE;
+    if (w->label != NULL)
+        lv_label_set_text(w->label, reading->name);
+    RB04_EMS_DrawNumber(emsStatus, w);
+}
+
+static void RB04_EMS_ShowChoice(RB04_EMSStatus *emsStatus)
+{
+    RB04_EMS_Select(emsStatus, &emsStatus->topLeft, emsStatus->choice & RB04_CHOICE_OIL_P ? &READING_OIL_P : &READING_OIL_T);
+    RB04_EMS_Select(emsStatus, &emsStatus->bottomLeft, emsStatus->choice & RB04_CHOICE_VOLT ? &READING_VOLT : &READING_OUT_T);
+}
+
+RB04_SetResult RB04_EMS_SetLimits(RB04_EmsGauge gauge, const RB04_EmsLimits *limits)
+{
+    /* All five have a place on this screen, chosen with N and S */
+    if ((unsigned)gauge >= RB04_GAUGES)
+        return RB04_SET_NOT_SHOWN;
+    if (!RB04_EmsLimits_Valid(gauge, limits))
+        return RB04_SET_NOT_STORED;
+    if (memcmp(&emsLimits[gauge], limits, sizeof(*limits)) == 0)
+        return RB04_SET_OK;
+    if (!nvsStoreEmsLimits(gauge, limits))
+        return RB04_SET_NOT_STORED;
+    emsLimits[gauge] = *limits;
+    RB04_EMSStatus *emsStatus = (RB04_EMSStatus *)singletonConfig()->ui.ems;
+    if (emsStatus != NULL)
+        RB04_EMS_DrawNumbers(emsStatus);
+    return RB04_SET_OK;
+}
+
 lv_obj_t *RB04_EMS_DrawLine(lv_obj_t *parent, lv_coord_t width, lv_coord_t height, lv_coord_t x, lv_coord_t y)
 {
     lv_obj_t *line = lv_obj_create(parent);
@@ -354,6 +497,8 @@ lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status)
 
     nvsRestoreEmsScale(RB04_EMS_CHT, &emsScale[RB04_EMS_CHT]);
     nvsRestoreEmsScale(RB04_EMS_EGT, &emsScale[RB04_EMS_EGT]);
+    for (int g = 0; g < RB04_GAUGES; g++)
+        nvsRestoreEmsLimits((RB04_EmsGauge)g, &emsLimits[g]);
     emsStatus->fahrenheit = status->ui.displayFarenheit;
 
     /* Use the embedded EMS background image as the base to be pixel-perfect */
@@ -414,6 +559,12 @@ lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status)
     lv_obj_set_style_text_color(emsStatus->bottomRight.label, lv_color_make(255, 255, 255), 0);
     lv_obj_align(emsStatus->bottomRight.label, LV_ALIGN_BOTTOM_MID, 65, -48);
 
+    /* What they show, "---" until the first tick */
+    emsStatus->choice = nvsRestoreEmsChoice();
+    RB04_EMS_ShowChoice(emsStatus);
+    RB04_EMS_Select(emsStatus, &emsStatus->topRight, &READING_MAP);
+    RB04_EMS_Select(emsStatus, &emsStatus->bottomRight, &READING_RPM);
+
     /* Create the 8 vertical bars as children of the background so they align
      * directly over the artwork. */
     for (uint8_t x = 0; x < RB_EMS_VERTICAL_BARS_NUMBER * 2; x++)
@@ -436,33 +587,6 @@ lv_obj_t *RB04_EMS_CreateScreen(lv_obj_t *parent, RB02_Status *status)
     return parent;
 }
 
-/* One of the four numbers, redrawn only when it changes */
-static void RB04_EMS_SetNumber(RB04_EMSSWidget *w, uint8_t available, int32_t value, uint8_t isTemperature, uint8_t fahrenheit)
-{
-    if (w->display == NULL)
-        return;
-    if (!available)
-    {
-        if (w->value != RB04_EMS_VALUE_INOP)
-        {
-            lv_label_set_text(w->display, "---");
-            w->value = RB04_EMS_VALUE_INOP;
-        }
-        return;
-    }
-    if (w->value == (int16_t)value)
-        return;
-    char buf[24];
-    if (isTemperature && fahrenheit)
-        snprintf(buf, sizeof(buf), "%d°", (int)(value * 9.0f / 5.0f + 32.0f + 0.5f));
-    else if (isTemperature)
-        snprintf(buf, sizeof(buf), "%d°", (int)value);
-    else
-        snprintf(buf, sizeof(buf), "%d", (int)value);
-    lv_label_set_text(w->display, buf);
-    w->value = (int16_t)value;
-}
-
 void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
 {
     if (status == NULL || newEmsData == NULL)
@@ -483,11 +607,8 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
         RB04_EMS_DrawKind(emsStatus, RB04_EMS_CHT);
         RB04_EMS_DrawKind(emsStatus, RB04_EMS_EGT);
     }
-    uint16_t available = newEmsData->emsAvailable;
-    RB04_EMS_SetNumber(&emsStatus->topLeft, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_OIL_T), newEmsData->oilTemperature, 1, fahrenheit);
-    RB04_EMS_SetNumber(&emsStatus->topRight, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_MAP), newEmsData->manifoldPressure, 0, fahrenheit);
-    RB04_EMS_SetNumber(&emsStatus->bottomLeft, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_OUT_T), newEmsData->outTemperature, 1, fahrenheit);
-    RB04_EMS_SetNumber(&emsStatus->bottomRight, RB04_EMS_AVAILABLE(available, RB04_EMS_FIELD_RPM), newEmsData->rpm, 0, fahrenheit);
+    emsStatus->data = *newEmsData;
+    RB04_EMS_DrawNumbers(emsStatus);
 
     for (int i = 0; i < RB_EMS_VERTICAL_BARS_NUMBER * 2; i++)
     {
@@ -551,11 +672,21 @@ void RB04_EMS_Tick(RB02_Status *status, RB04_EMSData *newEmsData)
         w->valueAverage = (w->valueAverage * 10 + tempF) / 11.0f;
     }
 }
+static void RB04_EMS_Toggle(RB04_EMSStatus *emsStatus, uint8_t choice)
+{
+    if (emsStatus == NULL)
+        return;
+    emsStatus->choice ^= choice;
+    RB04_EMS_ShowChoice(emsStatus);
+    nvsStoreEmsChoice(emsStatus->choice);
+}
 void RB04_EMS_Touch_N(void *status)
 {
+    RB04_EMS_Toggle((RB04_EMSStatus *)status, RB04_CHOICE_OIL_P);
 }
 void RB04_EMS_Touch_S(void *status)
 {
+    RB04_EMS_Toggle((RB04_EMSStatus *)status, RB04_CHOICE_VOLT);
 }
 void RB04_EMS_Touch_W(void *status)
 {

@@ -70,6 +70,7 @@ typedef struct _lv_obj_t {
     const void *src;          /* last lv_img_set_src */
     char text[512];           /* last lv_label_set_text */
     lv_color_t bg;            /* last lv_obj_set_style_bg_color */
+    lv_color_t fg;            /* last lv_obj_set_style_text_color */
     uint32_t state;           /* LV_STATE_* currently set */
     uint32_t align_calls;
     uint32_t text_calls;

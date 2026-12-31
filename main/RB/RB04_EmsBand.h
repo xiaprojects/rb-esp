@@ -46,4 +46,11 @@ typedef struct { int16_t lowRed, lowYellow, highYellow, highRed; } RB04_EmsLimit
 bool RB04_EmsLimits_Valid(RB04_EmsGauge gauge, const RB04_EmsLimits *limits);
 /* WHITE: no limits (all four at the ends of the range), or not available */
 RB04_EmsBand RB04_EmsLimits_Band(RB04_EmsGauge gauge, const RB04_EmsLimits *limits, bool available, int16_t value);
+/* No limits: the ends of the range */
+void RB04_EmsLimits_None(RB04_EmsGauge gauge, RB04_EmsLimits *limits);
+
+/* RB04_EMS.c, LVGL task only. */
+/* NOT_SHOWN: this software cannot show the gauge. One that is only not selected now is stored: OK. */
+typedef enum { RB04_SET_OK = 0, RB04_SET_NOT_SHOWN, RB04_SET_NOT_STORED } RB04_SetResult;
+RB04_SetResult RB04_EMS_SetLimits(RB04_EmsGauge gauge, const RB04_EmsLimits *limits);
 #endif

@@ -1,7 +1,7 @@
 /*
- * RBP-008-39: the RB-04 engine screen, main/RB/RB04_EMS.c, with scales that can be set,
- * and their storage in RB04_EMS_Setup.c. Drawn on the recording LVGL fake. Both files
- * are included, to look at the bars themselves.
+ * RBP-008-35 and -39: the RB-04 engine screen, main/RB/RB04_EMS.c, with bar scales and number
+ * limits that can be set, and their storage in RB04_EMS_Setup.c. Drawn on the recording LVGL
+ * fake. Both files are included, to look at the bars and the numbers themselves.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -366,6 +366,367 @@ void test_refused_or_not_stored_keeps_the_old_scale(void)
     TEST_ASSERT_EQUAL_MEMORY(&ROTAX, &emsScale[RB04_EMS_CHT], sizeof(ROTAX));
 }
 
+/* ---- the numbers, EMSNUM --------------------------------------------------- */
+
+#define TOP_LEFT (&ui->topLeft)
+#define BOTTOM_LEFT (&ui->bottomLeft)
+#define MAP_PLACE (&ui->topRight)
+#define RPM_PLACE (&ui->bottomRight)
+
+static const uint8_t FIELD[RB04_GAUGES] = {
+    [RB04_OILT] = RB04_EMS_FIELD_OIL_T, [RB04_OILP] = RB04_EMS_FIELD_OIL_P, [RB04_RPM] = RB04_EMS_FIELD_RPM,
+    [RB04_MAP] = RB04_EMS_FIELD_MAP, [RB04_VOLT] = RB04_EMS_FIELD_BATTERY};
+static const struct { int16_t min, max; } RANGE[RB04_GAUGES] = {
+    [RB04_OILT] = {-50, 200}, [RB04_OILP] = {0, 255}, [RB04_RPM] = {0, 9999}, [RB04_MAP] = {0, 255}, [RB04_VOLT] = {0, 400}};
+
+static void reading(RB04_EmsGauge gauge, int value)
+{
+    switch (gauge)
+    {
+    case RB04_OILT: data.oilTemperature = (int16_t)value; break;
+    case RB04_OILP: data.oilPressure = (uint8_t)value; break;
+    case RB04_RPM: data.rpm = (uint16_t)value; break;
+    case RB04_MAP: data.manifoldPressure = (uint8_t)value; break;
+    case RB04_VOLT: data.batteryVoltage = (uint16_t)value; break;
+    default: TEST_FAIL();
+    }
+    RB04_EMS_Tick(&status, &data);
+}
+
+/* Puts the gauge on the screen, with the buttons the pilot has, and gives its place */
+static RB04_EMSSWidget *show(RB04_EmsGauge gauge)
+{
+    if ((gauge == RB04_OILP) != (strcmp(TOP_LEFT->label->text, "OIL P") == 0))
+        RB04_EMS_Touch_N(ui);
+    if ((gauge == RB04_VOLT) != (strcmp(BOTTOM_LEFT->label->text, "VOLT") == 0))
+        RB04_EMS_Touch_S(ui);
+    return gauge == RB04_RPM ? RPM_PLACE : gauge == RB04_MAP ? MAP_PLACE : gauge == RB04_VOLT ? BOTTOM_LEFT : TOP_LEFT;
+}
+
+static void set_limits(RB04_EmsGauge gauge, int a, int b, int c, int d)
+{
+    RB04_EmsLimits l = {(int16_t)a, (int16_t)b, (int16_t)c, (int16_t)d};
+    TEST_ASSERT_EQUAL(RB04_SET_OK, RB04_EMS_SetLimits(gauge, &l));
+}
+
+#define COLOUR(c, w) TEST_ASSERT_EQUAL_HEX16(c, (w)->display->fg.full)
+
+/* The four numbers of before, in their places, whatever the values. Covers: RBP-008-35 */
+void test_numbers_never_set_are_white_as_before(void)
+{
+    for (int k = 0; k <= 255; k++)
+    {
+        char want[16];
+        data.oilTemperature = (int16_t)(k - 50);
+        data.manifoldPressure = (uint8_t)k;
+        data.outTemperature = (int16_t)-k;
+        data.rpm = (uint16_t)(k * 39);
+        tick(100, 700);
+        snprintf(want, sizeof(want), "%d°", k - 50);
+        TEST_ASSERT_EQUAL_STRING(want, TOP_LEFT->display->text);
+        snprintf(want, sizeof(want), "%d", k);
+        TEST_ASSERT_EQUAL_STRING(want, MAP_PLACE->display->text);
+        snprintf(want, sizeof(want), "%d°", -k);
+        TEST_ASSERT_EQUAL_STRING(want, BOTTOM_LEFT->display->text);
+        snprintf(want, sizeof(want), "%d", k * 39);
+        TEST_ASSERT_EQUAL_STRING(want, RPM_PLACE->display->text);
+        COLOUR(WHITE, TOP_LEFT);
+        COLOUR(WHITE, MAP_PLACE);
+        COLOUR(WHITE, BOTTOM_LEFT);
+        COLOUR(WHITE, RPM_PLACE);
+    }
+    TEST_ASSERT_EQUAL_STRING("OIL", TOP_LEFT->label->text);
+    TEST_ASSERT_EQUAL_STRING("MAP", MAP_PLACE->label->text);
+    TEST_ASSERT_EQUAL_STRING("OUT TEMP.", BOTTOM_LEFT->label->text);
+    TEST_ASSERT_EQUAL_STRING("RPM", RPM_PLACE->label->text);
+    for (int g = 0; g < RB04_GAUGES; g++)
+    {
+        RB04_EMSSWidget *w = show((RB04_EmsGauge)g);
+        reading((RB04_EmsGauge)g, 1);
+        COLOUR(WHITE, w);
+    }
+}
+
+/* Each example of remote-commands.md: one below, at and one above each limit. Covers: RBP-008-35 */
+void test_numbers_of_each_example(void)
+{
+    static const struct { RB04_EmsGauge gauge; int l[4]; } EXAMPLES[] = {
+        {RB04_OILT, {50, 90, 110, 140}}, {RB04_OILT, {50, 90, 110, 130}}, {RB04_OILP, {12, 29, 73, 102}},
+        {RB04_RPM, {0, 1400, 5500, 5800}}, {RB04_OILT, {-50, 60, 118, 118}}, {RB04_OILP, {25, 55, 95, 95}},
+        {RB04_RPM, {0, 0, 2700, 2700}}, {RB04_VOLT, {120, 130, 148, 155}}, {RB04_MAP, {0, 0, 255, 255}}};
+    for (unsigned k = 0; k < sizeof(EXAMPLES) / sizeof(EXAMPLES[0]); k++)
+    {
+        RB04_EmsGauge g = EXAMPLES[k].gauge;
+        const int *l = EXAMPLES[k].l;
+        RB04_EMSSWidget *w = show(g);
+        set_limits(g, l[0], l[1], l[2], l[3]);
+        for (int i = 0; i < 12; i++)
+        {
+            int v = l[i / 3] + i % 3 - 1;
+            if (v < RANGE[g].min || v > RANGE[g].max)
+                continue;
+            char at[40];
+            snprintf(at, sizeof(at), "example %u, value %d", k, v);
+            uint16_t want = v < l[0] || v > l[3] ? RED : v < l[1] || v > l[2] ? YELLOW : GREEN;
+            if (g == RB04_MAP)
+                want = WHITE; /* the line that clears a gauge */
+            reading(g, v);
+            TEST_ASSERT_EQUAL_HEX16_MESSAGE(want, w->display->fg.full, at);
+        }
+    }
+}
+
+/* Covers: RBP-008-35 */
+void test_number_cleared_is_white_again(void)
+{
+    for (int g = 0; g < RB04_GAUGES; g++)
+    {
+        RB04_EMSSWidget *w = show((RB04_EmsGauge)g);
+        reading((RB04_EmsGauge)g, 100);
+        set_limits((RB04_EmsGauge)g, 110, 110, 120, 120);
+        COLOUR(RED, w);
+        set_limits((RB04_EmsGauge)g, RANGE[g].min, RANGE[g].min, RANGE[g].max, RANGE[g].max);
+        COLOUR(WHITE, w);
+        restart();
+        w = show((RB04_EmsGauge)g);
+        reading((RB04_EmsGauge)g, 100);
+        COLOUR(WHITE, w);
+    }
+}
+
+/* Without another tick in between, and no other number changes. Covers: RBP-008-35 */
+void test_new_limits_change_the_colour_at_once(void)
+{
+    reading(RB04_OILT, 100);
+    reading(RB04_RPM, 100);
+    uint32_t texts = TOP_LEFT->display->text_calls;
+    set_limits(RB04_OILT, 50, 90, 110, 140);
+    COLOUR(GREEN, TOP_LEFT);
+    set_limits(RB04_OILT, 50, 60, 90, 140);
+    COLOUR(YELLOW, TOP_LEFT);
+    set_limits(RB04_OILT, 50, 60, 70, 80);
+    COLOUR(RED, TOP_LEFT);
+    COLOUR(WHITE, RPM_PLACE);
+    TEST_ASSERT_EQUAL_UINT32(texts, TOP_LEFT->display->text_calls); /* the number was not redrawn */
+}
+
+/* Covers: RBP-008-35, RBP-008-37 */
+void test_number_of_a_lost_sensor_is_white(void)
+{
+    for (int g = 0; g < RB04_GAUGES; g++)
+    {
+        RB04_EMSSWidget *w = show((RB04_EmsGauge)g);
+        set_limits((RB04_EmsGauge)g, 50, 60, 70, 80);
+        reading((RB04_EmsGauge)g, 10);
+        COLOUR(RED, w);
+        data.emsAvailable = (uint16_t)~(1u << FIELD[g]);
+        RB04_EMS_Tick(&status, &data);
+        TEST_ASSERT_EQUAL_STRING("---", w->display->text);
+        COLOUR(WHITE, w);
+        set_limits((RB04_EmsGauge)g, 50, 61, 70, 80); /* new limits do not colour it either */
+        COLOUR(WHITE, w);
+        data.emsAvailable = 0xFFFF;
+        RB04_EMS_Tick(&status, &data);
+        COLOUR(RED, w);
+    }
+}
+
+/* The source stops: the numbers stay under the INOP sign, white. Covers: RBP-008-35 */
+void test_numbers_are_white_when_the_data_stops(void)
+{
+    RB04_EMSData source = data, now;
+    source.oilTemperature = 100;
+    set_limits(RB04_OILT, 50, 90, 110, 140);
+    for (int k = 1; k <= 100; k++)
+    {
+        RB04_EMS_TakeForDisplay(&source, &now);
+        RB04_EMS_Tick(&status, &now);
+        COLOUR(k <= RB04_EMS_OBSOLETE_TICKS ? GREEN : WHITE, TOP_LEFT);
+        TEST_ASSERT_EQUAL_STRING("100°", TOP_LEFT->display->text);
+    }
+    set_limits(RB04_OILT, 50, 60, 70, 80);
+    COLOUR(WHITE, TOP_LEFT);
+    source.obsoleteData = 0; /* a sentence */
+    RB04_EMS_TakeForDisplay(&source, &now);
+    RB04_EMS_Tick(&status, &now);
+    COLOUR(RED, TOP_LEFT);
+}
+
+/* Before the first sentence nothing looks like a reading */
+void test_numbers_before_the_first_tick(void)
+{
+    TEST_ASSERT_EQUAL_STRING("---", TOP_LEFT->display->text);
+    TEST_ASSERT_EQUAL_STRING("---", MAP_PLACE->display->text);
+    TEST_ASSERT_EQUAL_STRING("---", BOTTOM_LEFT->display->text);
+    TEST_ASSERT_EQUAL_STRING("---", RPM_PLACE->display->text);
+    set_limits(RB04_OILT, 50, 60, 70, 80);
+    COLOUR(WHITE, TOP_LEFT);
+    tick(100, 700); /* a real 0 is drawn */
+    TEST_ASSERT_EQUAL_STRING("0°", TOP_LEFT->display->text);
+    TEST_ASSERT_EQUAL_STRING("0", RPM_PLACE->display->text);
+}
+
+/* Label, number and colour in one step, without a tick. Covers: RBP-008-35 */
+void test_another_gauge_in_the_same_place(void)
+{
+    set_limits(RB04_OILT, 50, 90, 110, 140);
+    set_limits(RB04_OILP, 25, 55, 95, 95); /* not selected: stored */
+    set_limits(RB04_VOLT, 120, 130, 148, 155);
+    data.oilTemperature = 100;
+    data.oilPressure = 20;
+    data.outTemperature = 15;
+    data.batteryVoltage = 126;
+    data.manifoldPressure = 24;
+    data.rpm = 2400;
+    tick(100, 700);
+    COLOUR(GREEN, TOP_LEFT);
+    COLOUR(WHITE, BOTTOM_LEFT);
+
+    RB04_EMS_Touch_N(ui);
+    TEST_ASSERT_EQUAL_STRING("OIL P", TOP_LEFT->label->text);
+    TEST_ASSERT_EQUAL_STRING("20", TOP_LEFT->display->text);
+    COLOUR(RED, TOP_LEFT);
+    RB04_EMS_Touch_S(ui);
+    TEST_ASSERT_EQUAL_STRING("VOLT", BOTTOM_LEFT->label->text);
+    TEST_ASSERT_EQUAL_STRING("12.6", BOTTOM_LEFT->display->text);
+    COLOUR(YELLOW, BOTTOM_LEFT);
+    TEST_ASSERT_EQUAL_STRING("24", MAP_PLACE->display->text);
+    TEST_ASSERT_EQUAL_STRING("2400", RPM_PLACE->display->text);
+
+    RB04_EMS_Touch_N(ui);
+    TEST_ASSERT_EQUAL_STRING("OIL", TOP_LEFT->label->text);
+    TEST_ASSERT_EQUAL_STRING("100°", TOP_LEFT->display->text);
+    COLOUR(GREEN, TOP_LEFT);
+    RB04_EMS_Touch_S(ui);
+    TEST_ASSERT_EQUAL_STRING("OUT TEMP.", BOTTOM_LEFT->label->text);
+    TEST_ASSERT_EQUAL_STRING("15°", BOTTOM_LEFT->display->text);
+    COLOUR(WHITE, BOTTOM_LEFT); /* no limits for the outside air */
+    RB04_EMS_Touch_N(NULL);     /* no screen */
+    RB04_EMS_Touch_S(NULL);
+}
+
+/* The same number in both gauges: the degree sign must still change */
+void test_another_gauge_with_the_same_value(void)
+{
+    data.oilTemperature = data.oilPressure = 80;
+    tick(100, 700);
+    TEST_ASSERT_EQUAL_STRING("80°", TOP_LEFT->display->text);
+    RB04_EMS_Touch_N(ui);
+    TEST_ASSERT_EQUAL_STRING("80", TOP_LEFT->display->text);
+}
+
+void test_voltage_has_tenths(void)
+{
+    static const struct { int tenths; const char *text; } V[] = {
+        {0, "0.0"}, {5, "0.5"}, {126, "12.6"}, {130, "13.0"}, {285, "28.5"}, {-5, "-0.5"}, {-123, "-12.3"}};
+    RB04_EMSSWidget *w = show(RB04_VOLT);
+    for (unsigned k = 0; k < sizeof(V) / sizeof(V[0]); k++)
+    {
+        reading(RB04_VOLT, V[k].tenths);
+        TEST_ASSERT_EQUAL_STRING(V[k].text, w->display->text);
+    }
+}
+
+/* Compared in Celsius, whatever is shown. Covers: RBP-008-35 */
+void test_oil_limits_are_celsius_also_in_fahrenheit(void)
+{
+    status.ui.displayFarenheit = 1;
+    restart();
+    set_limits(RB04_OILT, 50, 90, 110, 140);
+    reading(RB04_OILT, 110);
+    TEST_ASSERT_EQUAL_STRING("230°", TOP_LEFT->display->text);
+    COLOUR(GREEN, TOP_LEFT);
+    reading(RB04_OILT, 111);
+    COLOUR(YELLOW, TOP_LEFT);
+    status.ui.displayFarenheit = 0;
+    RB04_EMS_Tick(&status, &data);
+    TEST_ASSERT_EQUAL_STRING("111°", TOP_LEFT->display->text);
+    COLOUR(YELLOW, TOP_LEFT);
+}
+
+/* Covers: RBP-008-35 */
+void test_limits_and_choice_stored_and_read_back(void)
+{
+    static const RB04_EmsLimits L[RB04_GAUGES] = {
+        [RB04_OILT] = {50, 90, 110, 140}, [RB04_OILP] = {25, 55, 95, 95}, [RB04_RPM] = {0, 1400, 5500, 5800},
+        [RB04_MAP] = {0, 0, 29, 30}, [RB04_VOLT] = {120, 130, 148, 155}};
+    for (int g = 0; g < RB04_GAUGES; g++)
+    {
+        TEST_ASSERT_EQUAL(RB04_SET_OK, RB04_EMS_SetLimits((RB04_EmsGauge)g, &L[g]));
+        TEST_ASSERT_EQUAL_INT(g + 1, host_stub_nvs_writes());
+        TEST_ASSERT_EQUAL(RB04_SET_OK, RB04_EMS_SetLimits((RB04_EmsGauge)g, &L[g])); /* the same: not written */
+        TEST_ASSERT_EQUAL_INT(g + 1, host_stub_nvs_writes());
+    }
+    RB04_EMS_Touch_N(ui);
+    RB04_EMS_Touch_S(ui);
+    memset(emsLimits, 0, sizeof(emsLimits));
+    restart();
+    TEST_ASSERT_EQUAL_MEMORY(L, emsLimits, sizeof(L));
+    TEST_ASSERT_EQUAL_STRING("OIL P", TOP_LEFT->label->text);
+    TEST_ASSERT_EQUAL_STRING("VOLT", BOTTOM_LEFT->label->text);
+    reading(RB04_OILP, 60);
+    COLOUR(GREEN, TOP_LEFT);
+    TEST_ASSERT_EQUAL_STRING("60", TOP_LEFT->display->text);
+}
+
+/* Covers: RBP-008-35 */
+void test_stored_limits_that_are_not_valid_give_no_limits(void)
+{
+    static const char *const KEYS[RB04_GAUGES] = {
+        [RB04_OILT] = "emsLimOILT", [RB04_OILP] = "emsLimOILP", [RB04_RPM] = "emsLimRPM", [RB04_MAP] = "emsLimMAP",
+        [RB04_VOLT] = "emsLimVOLT"};
+    for (int g = 0; g < RB04_GAUGES; g++)
+    {
+        nvs_handle_t h;
+        TEST_ASSERT_EQUAL(ESP_OK, nvs_open("storage", NVS_READWRITE, &h));
+        RB04_EmsLimits bad = {50, 90, 80, 100}, good = {50, 60, 70, 80};
+        for (int round = 0; round < 2; round++)
+        {
+            if (round == 0)
+                nvs_set_blob(h, KEYS[g], &bad, sizeof(bad));
+            else
+                nvs_set_blob(h, KEYS[g], &good, sizeof(good) - 2); /* another length */
+            restart();
+            RB04_EMSSWidget *w = show((RB04_EmsGauge)g);
+            reading((RB04_EmsGauge)g, 10);
+            COLOUR(WHITE, w);
+        }
+        nvs_set_blob(h, KEYS[g], &good, sizeof(good));
+        restart();
+        RB04_EMSSWidget *w = show((RB04_EmsGauge)g);
+        reading((RB04_EmsGauge)g, 10);
+        COLOUR(RED, w);
+    }
+}
+
+/* Covers: RBP-008-35 */
+void test_limits_refused_or_not_stored(void)
+{
+    RB04_EmsLimits l = {50, 90, 110, 140}, bad = {50, 90, 80, 140};
+    set_limits(RB04_OILT, 50, 90, 110, 140);
+    TEST_ASSERT_EQUAL(RB04_SET_NOT_SHOWN, RB04_EMS_SetLimits(RB04_GAUGES, &l));
+    TEST_ASSERT_EQUAL(RB04_SET_NOT_SHOWN, RB04_EMS_SetLimits((RB04_EmsGauge)-1, &l));
+    TEST_ASSERT_EQUAL(RB04_SET_NOT_STORED, RB04_EMS_SetLimits(RB04_OILT, &bad));
+    TEST_ASSERT_EQUAL(RB04_SET_NOT_STORED, RB04_EMS_SetLimits(RB04_OILT, NULL));
+    TEST_ASSERT_EQUAL_INT(1, host_stub_nvs_writes());
+    host_stub_nvs_reset(0); /* the store fails: the old limits stay */
+    l.highYellow = 95;
+    TEST_ASSERT_EQUAL(RB04_SET_NOT_STORED, RB04_EMS_SetLimits(RB04_OILT, &l));
+    reading(RB04_OILT, 100);
+    COLOUR(GREEN, TOP_LEFT);
+}
+
+/* Limits before the screen exists */
+void test_limits_without_a_screen(void)
+{
+    free(status.ui.ems);
+    status.ui.ems = NULL;
+    set_limits(RB04_RPM, 0, 0, 2700, 2700);
+    restart();
+    reading(RB04_RPM, 2701);
+    COLOUR(RED, RPM_PLACE);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -384,5 +745,20 @@ int main(void)
     RUN_TEST(test_stored_and_read_back);
     RUN_TEST(test_stored_value_that_is_not_valid_gives_the_default);
     RUN_TEST(test_refused_or_not_stored_keeps_the_old_scale);
+    RUN_TEST(test_numbers_never_set_are_white_as_before);
+    RUN_TEST(test_numbers_of_each_example);
+    RUN_TEST(test_number_cleared_is_white_again);
+    RUN_TEST(test_new_limits_change_the_colour_at_once);
+    RUN_TEST(test_number_of_a_lost_sensor_is_white);
+    RUN_TEST(test_numbers_are_white_when_the_data_stops);
+    RUN_TEST(test_numbers_before_the_first_tick);
+    RUN_TEST(test_another_gauge_in_the_same_place);
+    RUN_TEST(test_another_gauge_with_the_same_value);
+    RUN_TEST(test_voltage_has_tenths);
+    RUN_TEST(test_oil_limits_are_celsius_also_in_fahrenheit);
+    RUN_TEST(test_limits_and_choice_stored_and_read_back);
+    RUN_TEST(test_stored_limits_that_are_not_valid_give_no_limits);
+    RUN_TEST(test_limits_refused_or_not_stored);
+    RUN_TEST(test_limits_without_a_screen);
     return UNITY_END();
 }
