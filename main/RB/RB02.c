@@ -76,6 +76,7 @@ void DidYouJoinedDiscord()
 #include "RB02_GUIHelpers.h"
 #include "RB02_DriverFactory.h"
 #include "RB02_AttitudeSnapshot.h"
+#include "RB02_GpsRate.h"
 #include "RB02_Screen.h"
 
 // Images pre-loaded
@@ -881,13 +882,13 @@ void nmea_GGA_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t d
 
 #define DEG2RAD (3.14159265359f / 180.0f)
 #define G 9.81f
-// UTC of the fix the attitude compensation last used, ms of day (-1: none yet).
 // The time step between fixes comes from the fixes' own time field, not from
 // when their bytes were parsed: two fixes in one UART read are parsed
 // microseconds apart and gave hundreds of g. Steps above the limit are a GPS
 // outage, where a speed change says nothing about the current acceleration.
 #define GPS_COMP_MAX_DT_MS 3000
-static int32_t GPSLastFixMsOfDay = -1;
+// #176 Which fixes are really new, and how many per second
+static RB02_GpsRate GPSRealRate = {.sentRate = -1, .realRate = -1};
 void nmea_RMC_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t decimalCounter)
 {
 
@@ -978,17 +979,22 @@ void nmea_RMC_UpdatedValueFor(uint8_t csvCounter, int32_t finalNumber, uint8_t d
     break;
   case 8: // Track
           /* code */
-    GPSLateralYAcceleration = 0;
-    GPSAccelerationForAttitudeCompensation = 0;
     singletonConfig()->NMEA_DATA.cog = conversionValue;
     {
       const gps_time_t *t = &singletonConfig()->NMEA_DATA.tim;
       int32_t fixMsOfDay = ((t->hour * 60 + t->minute) * 60 + t->second) * 1000 + t->thousand;
-      int32_t dtMs = GPSLastFixMsOfDay < 0 ? 0 : fixMsOfDay - GPSLastFixMsOfDay;
-      if (dtMs < 0)
-        dtMs += 86400000; // midnight
+      int32_t dtMs;
+      RB02_GpsRateResult news = RB02_GpsRate_Add(&GPSRealRate, fixMsOfDay, (uint32_t)(esp_timer_get_time() / 1000),
+                                                 singletonConfig()->NMEA_DATA.latitude, singletonConfig()->NMEA_DATA.longitude,
+                                                 GPSCurrentSpeedKmhForAttitudeComponesation, conversionValue, &dtMs);
+      // The same fix sent again: the turn goes on, and its time step is not over yet
+      if (news == RB02_GPSRATE_HOLD)
+        break;
+      GPSLateralYAcceleration = 0;
+      GPSAccelerationForAttitudeCompensation = 0;
+      if (news == RB02_GPSRATE_STALE)
+        break;
       GPSDT = (int64_t)dtMs * 1000;
-      GPSLastFixMsOfDay = fixMsOfDay;
     }
     if (singletonConfig()->NMEA_DATA.cog > 0 && GPSCurrentSpeedKmhForAttitudeComponesation > 3)
     {
@@ -1422,7 +1428,8 @@ void NMEA_ParseBuffer(const uint8_t *data, const int rxBytes, uint8_t SourceId)
     int64_t now = esp_timer_get_time();
     int64_t isGPSTimeout = (now - GPSLastSpeedKmhReceivedTick);
     int16_t isGPSTimeoutDeciseconds = isGPSTimeout / 100000;
-    snprintf((char *)data, UART_RX_BUF_SIZE, "Parsed: %d %d %.1f %.1f %1.f", isGPSTimeoutDeciseconds, singletonConfig()->NMEA_DATA.valid, singletonConfig()->NMEA_DATA.speed, singletonConfig()->NMEA_DATA.cog, singletonConfig()->NMEA_DATA.altitude);
+    snprintf((char *)data, UART_RX_BUF_SIZE, "Parsed: %d %d %.1f %.1f %1.f\nReal rate: %.0f of %.0f Hz", isGPSTimeoutDeciseconds, singletonConfig()->NMEA_DATA.valid, singletonConfig()->NMEA_DATA.speed, singletonConfig()->NMEA_DATA.cog, singletonConfig()->NMEA_DATA.altitude,
+             GPSRealRate.realRate, GPSRealRate.sentRate);
     lv_label_set_text(GPSDiag_NMEADebugSummary, (char *)(data));
   }
 #endif
@@ -6184,7 +6191,13 @@ void update_Vibration_lvgl_tick(lv_timer_t *t)
   snprintf(buf, sizeof(buf), "%.0f %.0f %.0f", att.roll, att.pitch, att.yaw);
   lv_label_set_text(Screen_Vibration_IMU_Label, buf);
 
+#ifdef RB_ENABLE_GPS
+  // The last two: new positions per second, and sentences per second. -1 is not known
+  snprintf(buf, sizeof(buf), "%.1f %.1f %.0f %.0f/%.0fHz", GPSAccelerationForAttitudeCompensation, GPSLateralYAcceleration, FusionAHRSDeltaTrackFromGPS,
+           GPSRealRate.realRate, GPSRealRate.sentRate);
+#else
   snprintf(buf, sizeof(buf), "%.1f %.1f %.0f", GPSAccelerationForAttitudeCompensation, GPSLateralYAcceleration, FusionAHRSDeltaTrackFromGPS);
+#endif
   lv_label_set_text(Screen_Vibration_GPSAccel_Label, buf);
 }
 #endif

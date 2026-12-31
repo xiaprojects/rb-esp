@@ -20,6 +20,7 @@ idf_component_register(
                               "RB/RB02_AAttitude.c"
                               "RB/RB02_Altimeter.c"
                               "RB/RB02_Gyro.c"
+                              "RB/RB02_GpsRate.c"
                               "RB/RB02_GPSDiag.c"
                               "RB/RB02_RBDia.c"
                               "RB/RB02_Setup.c"

@@ -25,6 +25,7 @@
 #include "RB02_Config.h"
 #include "RB02_DriverFactory.h"
 #include "RB02_GUIHelpers.h"
+#include "RB02_GpsRate.h"
 #include "RB02_RBDia.h"
 #include "RB_Nav.h"
 #include "Vendor.h"
@@ -153,8 +154,10 @@ static void gps(double east, double north)
         char body[96];
         const int s = (int)(flown / 1000);
         const double track = atan2(east, north) / RAD;
-        snprintf(body, sizeof(body), "GPRMC,%02d%02d%02d.%02d,A,4500.00000,N,00900.00000,E,%.3f,%.2f,301226,,,A", 10 + s / 3600,
-                 s / 60 % 60, s % 60, (int)(flown % 1000 / 10), hypot(east, north) / 0.514444, track < 0 ? track + 360 : track);
+        snprintf(body, sizeof(body), "GPRMC,%02d%02d%02d.%02d,A,45%08.5f,N,00900.00000,E,%.3f,%.2f,301226,,,A", 10 + s / 3600,
+                 s / 60 % 60, s % 60, (int)(flown % 1000 / 10),
+                 /* any new position will do: the same one would be a fix sent again (#176) */
+                 (double)(flown % 1000000) * 0.00005, hypot(east, north) / 0.514444, track < 0 ? track + 360 : track);
         snprintf(line, sizeof(line), "$%s*%02X\r\n", body, nmeaChecksum(body));
         due = flown + gpsLateMs;
     }
@@ -187,7 +190,7 @@ static void start(int gpsMs, int phaseMs, int lateMs)
     DriverLoopMilliseconds = 40;
     GPSAccelerationForAttitudeCompensationEnabled = true;
     GPSLateralYAcceleration = GPSAccelerationForAttitudeCompensation = 0;
-    GPSLastFixMsOfDay = -1;
+    RB02_GpsRate_Init(&GPSRealRate);
     noiseState = 1;
     host_stub_nvs_reset(1);
     fake_qmi8658_reset();
@@ -313,7 +316,7 @@ static void receiver(int periodMs, int jitterMs, double lost, int missing, int64
     pending_t next = {0, 0};
     int64_t n = 0;
     memset(inop, 0, LIMITS * sizeof(inop[0]));
-    GPSLastFixMsOfDay = -1;
+    RB02_GpsRate_Init(&GPSRealRate);
     /* the ticks and the seconds of the receiver have no common start: 37 ms */
     for (int64_t t = 0; t < durationMs; t += 100)
     {
