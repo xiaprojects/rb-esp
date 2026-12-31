@@ -110,9 +110,10 @@ static bool works(RB_CmdId id)
 #endif
 #ifdef RB_ENABLE_EMS
     case RB_CMD_EMSBAR:
+    case RB_CMD_EMSNUM:
         return true;
 #endif
-    default: /* also RB_CMD_EMSNUM: the numbers have no colours yet */
+    default:
         return false;
     }
 }

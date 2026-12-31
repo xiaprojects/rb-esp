@@ -72,6 +72,12 @@ bool RB04_EmsLimits_Valid(RB04_EmsGauge gauge, const RB04_EmsLimits *limits)
            limits->highRed <= GAUGE_RANGE[gauge].max;
 }
 
+void RB04_EmsLimits_None(RB04_EmsGauge gauge, RB04_EmsLimits *limits)
+{
+    Range r = GAUGE_RANGE[gauge];
+    *limits = (RB04_EmsLimits){.lowRed = r.min, .lowYellow = r.min, .highYellow = r.max, .highRed = r.max};
+}
+
 RB04_EmsBand RB04_EmsLimits_Band(RB04_EmsGauge gauge, const RB04_EmsLimits *limits, bool available, int16_t value)
 {
     if (!available || !RB04_EmsLimits_Valid(gauge, limits))

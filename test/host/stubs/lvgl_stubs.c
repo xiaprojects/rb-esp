@@ -55,7 +55,7 @@ void lv_obj_set_style_border_width(lv_obj_t *o, lv_coord_t w, lv_style_selector_
 void lv_obj_set_style_radius(lv_obj_t *o, lv_coord_t r, lv_style_selector_t s) { (void)o; (void)r; (void)s; }
 void lv_obj_set_style_text_font(lv_obj_t *o, const lv_font_t *f, lv_style_selector_t s) { (void)o; (void)f; (void)s; }
 void lv_obj_set_style_text_align(lv_obj_t *o, lv_text_align_t a, lv_style_selector_t s) { (void)o; (void)a; (void)s; }
-void lv_obj_set_style_text_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void)o; (void)c; (void)s; }
+void lv_obj_set_style_text_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t s) { (void)s; if (o) o->fg = c; }
 
 lv_obj_t *lv_switch_create(lv_obj_t *parent) { return alloc_obj(parent); }
 void lv_obj_add_state(lv_obj_t *o, uint32_t state) { if (o) o->state |= state; }

@@ -35,6 +35,13 @@ void RB04_EMS_Tick(RB02_Status *status,RB04_EMSData *emsStatus);
 /* RB04_EMS_Setup.c. Restore gives the default when nothing valid is stored */
 bool nvsStoreEmsScale(RB04_EmsBarKind kind, const RB04_EmsScale *scale);
 void nvsRestoreEmsScale(RB04_EmsBarKind kind, RB04_EmsScale *scale);
+/* The numbers. Restore gives no limits when nothing valid is stored */
+bool nvsStoreEmsLimits(RB04_EmsGauge gauge, const RB04_EmsLimits *limits);
+void nvsRestoreEmsLimits(RB04_EmsGauge gauge, RB04_EmsLimits *limits);
+/* Which gauges the pilot chose: RB04_CHOICE_*, 0 if never */
+void nvsStoreEmsChoice(uint8_t choice);
+uint8_t nvsRestoreEmsChoice(void);
+/* N: oil temperature or oil pressure. S: outside temperature or voltage. The knob does the same */
 void RB04_EMS_Touch_N(void *status);
 void RB04_EMS_Touch_S(void *status);
 void RB04_EMS_Touch_W(void *status);

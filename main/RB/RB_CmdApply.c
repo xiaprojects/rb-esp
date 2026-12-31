@@ -213,6 +213,16 @@ void RB_Cmd_Apply(const RB_Cmd *cmd)
             refuse(kind == RB04_EMS_CHT ? "CHT" : "EGT", "not stored");
         break;
     }
+    case RB_CMD_EMSNUM:
+    {
+        static const char *const NAMES[RB04_GAUGES] = {
+            [RB04_OILT] = "OILT", [RB04_OILP] = "OILP", [RB04_RPM] = "RPM", [RB04_MAP] = "MAP", [RB04_VOLT] = "VOLT"};
+        RB04_EmsLimits limits = {cmd->i[1], cmd->i[2], cmd->i[3], cmd->i[4]};
+        RB04_SetResult result = RB04_EMS_SetLimits((RB04_EmsGauge)cmd->i[0], &limits);
+        if (result != RB04_SET_OK)
+            refuse(NAMES[cmd->i[0]], result == RB04_SET_NOT_SHOWN ? "not shown" : "not stored");
+        break;
+    }
 #endif
     default: /* RB_Cmd_Obeys() let none of these through */
         break;

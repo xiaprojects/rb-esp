@@ -78,6 +78,9 @@ void nvsStoreGyroCalibration() { put_u8("panAX", (uint8_t)PanelAlignment.x); }
 static int screen, backlight, qnhDrawn, settingsShown, emsKind;
 static bool emsStores;
 static RB04_EmsScale emsScale;
+static int emsGauge;
+static RB04_EmsLimits emsLimits;
+static RB04_SetResult emsNumResult;
 bool RB02_ShowScreen(const char *code)
 {
     int tab = RB02_ScreenTab(code);
@@ -97,6 +100,15 @@ bool RB04_EMS_SetScale(RB04_EmsBarKind kind, const RB04_EmsScale *scale)
     emsKind = kind;
     emsScale = *scale;
     return true;
+}
+RB04_SetResult RB04_EMS_SetLimits(RB04_EmsGauge gauge, const RB04_EmsLimits *limits)
+{
+    if (emsNumResult == RB04_SET_OK)
+    {
+        emsGauge = gauge;
+        emsLimits = *limits;
+    }
+    return emsNumResult;
 }
 
 /* ---- The variants ----------------------------------------------------------- */
@@ -160,10 +172,11 @@ static void expect(const char *body, const char *component, int level, const cha
 /* All that a command can change */
 typedef struct
 {
-    int kmh, inches, autoQNH, nmea, screen, backlight, source, mounting, calState, cage, emsKind;
+    int kmh, inches, autoQNH, nmea, screen, backlight, source, mounting, calState, cage, emsKind, emsGauge;
     float qnh, roll, pitch, yaw, skew;
     uint16_t dial[8], next[8];
     RB04_EmsScale ems;
+    RB04_EmsLimits limits;
 } State;
 static State now(void)
 {
@@ -189,6 +202,8 @@ static State now(void)
     memcpy(s.dial, d, sizeof(d));
     RB02_SpeedDial_Get(s.next);
     s.ems = emsScale;
+    s.emsGauge = emsGauge;
+    s.limits = emsLimits;
     return s;
 }
 #define SAME(want)                                    \
@@ -231,6 +246,8 @@ void setUp(void)
     Operative_Attitude = 1;
     screen = 0; backlight = 100; qnhDrawn = settingsShown = 0; emsKind = -1; emsStores = true;
     memset(&emsScale, 0, sizeof(emsScale));
+    emsGauge = -1; emsNumResult = RB04_SET_OK;
+    memset(&emsLimits, 0, sizeof(emsLimits));
     RB_Cmd cmd;
     while (take(&cmd)) {}
     cageAsked = false;
@@ -668,15 +685,40 @@ void test_emsbar(void)
     SAME(s);
 }
 
-/* Covers: RBP-008-30 */
-void test_emsnum_is_an_unknown_command(void)
+/* Covers: RBP-008-30, RBP-008-35, RBP-008-38 */
+void test_emsnum(void)
 {
+    static const struct { const char *name, *limits; RB04_EmsLimits want; } G[RB04_GAUGES] = {
+        [RB04_OILT] = {"OILT", "50,90,110,140", {50, 90, 110, 140}}, [RB04_OILP] = {"OILP", "25,55,95,95", {25, 55, 95, 95}},
+        [RB04_RPM] = {"RPM", "0,1400,5500,5800", {0, 1400, 5500, 5800}}, [RB04_MAP] = {"MAP", "0,0,255,255", {0, 0, 255, 255}},
+        [RB04_VOLT] = {"VOLT", "12.0,13.0,14.8,15.5", {120, 130, 148, 155}}};
     obeys = RB_Cmd_Obeys_ems;
+    for (int g = 0; g < RB04_GAUGES; g++)
+    {
+        char body[48];
+        snprintf(body, sizeof(body), "EMSNUM,%s,%s", G[g].name, G[g].limits);
+        State s = now();
+        emsNumResult = RB04_SET_NOT_STORED;
+        run(body);
+        expect(body, G[g].name, 1, "not stored");
+        emsNumResult = RB04_SET_NOT_SHOWN;
+        run(body);
+        expect(body, G[g].name, 1, "not shown");
+        SAME(s);
+        emsNumResult = RB04_SET_OK;
+        s.emsGauge = g;
+        s.limits = G[g].want;
+        run(body);
+        expect(body, NULL, 0, NULL);
+        SAME(s);
+    }
     State s = now();
+    run("EMSNUM,OILT,50,120,110,140"); /* not in order: dropped */
+    TEST_ASSERT_EQUAL_STRING("", printed);
+    obeys = RB_Cmd_Obeys_gps; /* no engine: an unknown command */
     run("EMSNUM,OILP,25,55,95,95");
     TEST_ASSERT_EQUAL_STRING("", printed);
     SAME(s);
-    TEST_ASSERT_EQUAL_HEX16(0, RB_Cmd_Groups_ems() & RB_CMD_GROUP_GAUGES);
 }
 
 /* ---- lines and queue --------------------------------------------------------------- */
@@ -750,7 +792,7 @@ void test_the_groups_of_each_variant(void)
 {
     TEST_ASSERT_EQUAL_HEX16(0x023F, RB_Cmd_Groups_gps());
     TEST_ASSERT_EQUAL_HEX16(0x0239, RB_Cmd_Groups_mag());     /* no altimeter, no speed dial */
-    TEST_ASSERT_EQUAL_HEX16(0x1001, RB_Cmd_Groups_ems());
+    TEST_ASSERT_EQUAL_HEX16(0x5001, RB_Cmd_Groups_ems());
     TEST_ASSERT_EQUAL_HEX16(0x0001, RB_Cmd_Groups_traffic());
     TEST_ASSERT_EQUAL_HEX16(0x020D, RB_Cmd_Groups_slave());
     TEST_ASSERT_EQUAL_HEX16(0x021F, RB_Cmd_Groups_usb());     /* the example of interfaces.md: no compass */
@@ -803,7 +845,7 @@ int main(void)
     RUN_TEST(test_a_slider_without_arc_is_as_it_was);
     RUN_TEST(test_back_to_defaults_forgets_the_dial_that_waits);
     RUN_TEST(test_emsbar);
-    RUN_TEST(test_emsnum_is_an_unknown_command);
+    RUN_TEST(test_emsnum);
     RUN_TEST(test_a_dropped_line_is_silent);
     RUN_TEST(test_nothing_is_applied_before_the_display_task);
     RUN_TEST(test_a_full_queue);
