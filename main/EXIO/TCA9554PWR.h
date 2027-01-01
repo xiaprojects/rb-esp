@@ -16,12 +16,16 @@
 #define TCA9554_EXIO7 0x07
 #define TCA9554_EXIO8 0x08
 
-#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+#define I2C_MASTER_SDA_IO           11                      // LCD-1.46
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
 #define I2C_MASTER_SDA_IO           8                       // LCD-3.5: GPIO15 is the audio word clock
 #else
 #define I2C_MASTER_SDA_IO           15     
 #endif
-#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+#define I2C_MASTER_SCL_IO           10                      // LCD-1.46
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 #define I2C_MASTER_SCL_IO           14                      // AMOLED-1.75: GPIO7 is panel QSPI D3
 #else
 #define I2C_MASTER_SCL_IO           7  
@@ -73,6 +77,15 @@ esp_err_t EXIO_Init(void);
 #define TCA9554_35_PA_CTRL          TCA9554_EXIO8           // P7, output: speaker amplifier enable, kept low (off)
 #define TCA9554_35_CONFIG           0x7D                    // Config register, bit = 1 is input: P1 and P7 outputs
 #define TCA9554_35_OUTPUT           0x7F                    // Reset released, amplifier off
+#endif
+
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+// Waveshare ESP32-S3-Touch-LCD-1.46 expander roles. EXIO4 and EXIO5 are driven by the QMI8658 interrupts;
+// EXIO6 to EXIO8 have no documented role, so they stay inputs too.
+#define TCA9554_146_TP_RST          TCA9554_EXIO1           // P0, output: touch reset, active low
+#define TCA9554_146_LCD_RST         TCA9554_EXIO2           // P1, output: LCD reset, active low
+#define TCA9554_146_SD_D3           TCA9554_EXIO3           // P2, output: high, or the card starts in SPI mode
+#define TCA9554_146_CONFIG          0xF8                    // Config register, bit = 1 is input: P0-P2 outputs
 #endif
 
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17

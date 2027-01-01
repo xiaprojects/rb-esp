@@ -104,6 +104,11 @@ esp_err_t EXIO_Init(void)
 #elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40
     // ESP32-S3-Touch-LCD-4: power rail on, panel and touch out of reset, buzzer off
     return CH32_Init();
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+    // ESP32-S3-Touch-LCD-1.46: latch resets released and SD D3 high before they become outputs. No buzzer here.
+    Write_REG(TCA9554_Polarity_REG, 0x00);
+    Write_REG(TCA9554_OUTPUT_REG, 0xFF);
+    TCA9554PWR_Init(TCA9554_146_CONFIG);
 #elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
     // ESP32-S3-Touch-LCD-3.5: P2-P6 are driven by the touch, SD slot, RTC, AXP2101 and PWR button, so they must
     // stay inputs. Latch the outputs before enabling them. No buzzer here.

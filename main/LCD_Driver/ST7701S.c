@@ -70,6 +70,11 @@ bool example_notify_lvgl_flush_ready(esp_lcd_panel_io_handle_t panel_io, esp_lcd
 // ESP32-P4-WIFI6-Touch-LCD-4B
 #include "DSI720_40P4.c"
 #endif
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+// ESP32-S3-Touch-LCD-1.46
+#include "../esp_lcd_spd2010/esp_lcd_spd2010.c"
+#include "SPD2010_146.c"
+#endif
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // ESP32-S3-Touch-AMOLED-1.75
 #include "../esp_lcd_co5300/esp_lcd_co5300.c"

@@ -23,6 +23,10 @@
 // ESP32-S3-Touch-AMOLED-1.75: CO5300 466x466 round AMOLED
 #define RB_SCREEN_WIDTH  466
 #define RB_SCREEN_HEIGHT 466
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+// ESP32-S3-Touch-LCD-1.46: canvas reduced 7:6 on the 412x412 round glass (RB_PanelScale76.h)
+#define RB_SCREEN_WIDTH  476
+#define RB_SCREEN_HEIGHT 476
 #else
 // 2.1 / 2.8 round and 4.0 square RGB panels; 3.5: canvas reduced 3:2 on the 320x480 glass (RB_PanelScale.h)
 #define RB_SCREEN_WIDTH  480

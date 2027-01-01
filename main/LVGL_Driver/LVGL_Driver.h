@@ -10,6 +10,8 @@
 #include "RB02_Screen.h"
 #if RB_02_DISPLAY_SIZE ==  RB_02_DISPLAY_2834
 #include "CST328.h"
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+#include "SPD2010_Touch.h"
 #elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 #include "CST9217.h"
 #elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
@@ -60,6 +62,16 @@
 #define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)
 #define LVGL_PORT_BUFFER_FALLBACK_CAPS  (MALLOC_CAP_SPIRAM)
 #define LVGL_PORT_BUFFER_HEIGHT         (40)    // must be even (CO5300 2-pixel area alignment)
+#elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+/*
+ * SPD2010 QSPI panel (ESP32-S3-Touch-LCD-1.46): its own frame memory too, so the same partial mode. The
+ * stripes are rendered on the 476x476 canvas and reduced 7:6 in the flush.
+ */
+#define LVGL_PORT_QSPI_PANEL            (1)
+#define LVGL_PORT_SCALE_7_6             (1)
+#define LVGL_PORT_BUFFER_MALLOC_CAPS    (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)
+#define LVGL_PORT_BUFFER_FALLBACK_CAPS  (MALLOC_CAP_SPIRAM)
+#define LVGL_PORT_BUFFER_HEIGHT         (42)    // must be a multiple of 7 (7x7 pixel blocks)
 #elif RB_02_DISPLAY_SIZE == RB_02_DISPLAY_35
 /*
  * ST7796 SPI panel (ESP32-S3-Touch-LCD-3.5): its own frame memory too, so the same partial mode as the
@@ -94,6 +106,9 @@
 #endif /* RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17 */
 #ifndef LVGL_PORT_DSI_PANEL
 #define LVGL_PORT_DSI_PANEL             (0)
+#endif
+#ifndef LVGL_PORT_SCALE_7_6
+#define LVGL_PORT_SCALE_7_6             (0)
 #endif
 #ifndef LVGL_PORT_SCALE_3_2
 #define LVGL_PORT_SCALE_3_2             (0)

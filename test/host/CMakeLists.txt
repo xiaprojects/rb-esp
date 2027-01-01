@@ -131,6 +131,10 @@ add_test(NAME test_attitude_rotated COMMAND test_attitude_rotated)
 rb_add_test(test_panelscale "${RB_MAIN}/LVGL_Driver/RB_PanelScale.c")
 target_include_directories(test_panelscale PRIVATE "${RB_MAIN}/LVGL_Driver")
 
+# ESP32-S3-Touch-LCD-1.46: a 476x476 canvas reduced to the 412x412 round glass
+rb_add_test(test_panelscale76 "${RB_MAIN}/LVGL_Driver/RB_PanelScale76.c")
+target_include_directories(test_panelscale76 PRIVATE "${RB_MAIN}/LVGL_Driver")
+
 # RB-02 compass: the core, the TRK screen's MAG / TRK / GYR state machine, NVS,
 # and the magnetometer drivers on a scripted bus (sim/fake_mag_bus.c). Pure C,
 # so it builds on every BuildMachine.h. Golden and replay data: RB-01 flights of

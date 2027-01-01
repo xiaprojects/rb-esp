@@ -82,6 +82,11 @@ extern SemaphoreHandle_t sem_gui_ready;
 #endif
 
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+// ESP32-S3-Touch-LCD-1.46
+#include "SPD2010_146.h"
+#endif
+
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // ESP32-S3-Touch-AMOLED-1.75
 #include "CO5300_17.h"
