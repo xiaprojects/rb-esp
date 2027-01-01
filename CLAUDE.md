@@ -209,7 +209,8 @@ and touch). The application draws a 476x476 canvas, reduced 7:6 to 408x408 in th
 only takes windows whose first column and width are multiples of 4, so areas are rounded to 14 columns and
 7 rows, and `LVGL_PORT_BUFFER_HEIGHT` must stay a multiple of 7. Both resets and SD D3 are on the TCA9554
 (EXIO1 touch, EXIO2 LCD, EXIO3 D3); EXIO4 and EXIO5 are driven by the QMI8658, so never make them outputs. No
-buzzer. The battery is on GPIO8. The latch that keeps the board on from a battery (GPIO7) is not driven.
+buzzer. The battery is on GPIO8. `PWR_Key/PWR_Key.c` keeps the
+board on from it (GPIO7 high) and turns it off when the PWR button (GPIO6) is held for 2 s.
 
 **Data between tasks is copied as one set** (1.7.5, #160). `AttitudePitch`, `AccelFiltered` and the
 others are the driver task's working state: only that task reads them one by one (the compass service
