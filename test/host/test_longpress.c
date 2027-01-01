@@ -1,4 +1,4 @@
-/* main/PWR_Key/RB_LongPress.c: the PWR button of the ESP32-S3-Touch-LCD-1.46 */
+/* main/PWR_Key/RB_LongPress.c: the PWR button of the ESP32-S3-Touch-LCD-1.46. Covers: #202 (4) */
 #include "unity.h"
 #include "RB_LongPress.h"
 

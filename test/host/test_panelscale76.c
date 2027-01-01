@@ -1,6 +1,7 @@
 /*
  * main/LVGL_Driver/RB_PanelScale76.c: the 476x476 canvas reduced 7:6 onto the 412x412
  * glass of the Waveshare ESP32-S3-Touch-LCD-1.46, and the touch mapped back.
+ * Covers: #202 (1, 2)
  */
 #include <stdlib.h>
 #include <string.h>
