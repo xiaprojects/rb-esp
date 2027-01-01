@@ -48,6 +48,12 @@
 #include "RB02_DriverFactory.h"
 #include "ST7701S.h"
 
+#if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_146
+// ESP32-S3-Touch-LCD-1.46
+#ifdef RB_02_DISPLAY_TOUCH
+#include "SPD2010_Touch.h"
+#endif
+#endif
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_17
 // ESP32-S3-Touch-AMOLED-1.75
 #ifdef RB_02_DISPLAY_TOUCH
@@ -89,6 +95,7 @@
 #include "lvgl.h"
 #include "demos/lv_demos.h"
 #include "Buzzer.h"
+#include "PWR_Key.h"
 #include "BAT_Driver.h"
 #include "nvs_flash.h"
 #include "BAT_Driver.h"
@@ -110,6 +117,7 @@ void Driver_Loop(void *parameter)
     int loopThreshold = 10; // Delay the polling of certain sensors
     while (1)
     {
+        PWR_Loop();
         // TODO: optimise the code
         Driver_Attitude_Loop();
         // Delay the polling of certain sensors
@@ -159,6 +167,7 @@ void DriverFactory_Init(void);
 
 void Driver_Init(void)
 {
+    PWR_Init();
     Flash_Searching();
     I2C_Init();
 #if RB_02_DISPLAY_SIZE == RB_02_DISPLAY_40

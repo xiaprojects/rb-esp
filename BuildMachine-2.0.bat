@@ -197,6 +197,11 @@ call :build TOUCH-30hz-GPS-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" a
 call :build TOUCH-30hz-USB-1.7 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
 call :build TOUCH-30hz-USB-1.7 "main\RB\BuildMachine-Template-RB-09-" "RB-09-" app
 
+rem 1.46" LCD (RB_02_DISPLAY_146): QSPI panel with its own clock, so built once as the 1.75in.
+echo [INFO] ===== Building for 1.46in LCD (no pixel clock) =====
+call :build DIAG-TOUCH-DEBUG-1.46 "main\RB\BuildMachine-Template-" "" app
+call :build TOUCH-30hz-USB-1.46 "main\RB\BuildMachine-Template-RB-02-" "RB-02-" app
+
 rem 3.5in ESP32-S3-Touch-LCD-3.5 (RB_02_DISPLAY_35): SPI panel with its own clock,
 rem so built once as the 1.75in. Touch only; the same variants.
 echo [INFO] ===== Building for 3.5in LCD (no pixel clock) =====

@@ -203,6 +203,15 @@ multiple of 3. I2C SDA is GPIO8, the battery is on the AXP2101, EXIO8 is the spe
 The IMU is mounted turned by 180 degrees: `RB_IMU_ROTATED_180` (`RB02_Defines.h`) negates its X and Y, and
 `RB_35_PANEL_ROTATE_180` turns panel, touch and IMU together for a USB connector at the top.
 
+**`RB_02_DISPLAY_146` (Waveshare ESP32-S3-Touch-LCD-1.46)** is a 412x412 round QSPI panel (SPD2010, display
+and touch). The application draws a 476x476 canvas, reduced 7:6 to 408x408 in the flush
+(`LVGL_Driver/RB_PanelScale76.c`, `test_panelscale76`), and `SPD2010_Touch.c` maps the touch back. The SPD2010
+only takes windows whose first column and width are multiples of 4, so areas are rounded to 14 columns and
+7 rows, and `LVGL_PORT_BUFFER_HEIGHT` must stay a multiple of 7. Both resets and SD D3 are on the TCA9554
+(EXIO1 touch, EXIO2 LCD, EXIO3 D3); EXIO4 and EXIO5 are driven by the QMI8658, so never make them outputs. No
+buzzer. The battery is on GPIO8. `PWR_Key/PWR_Key.c` keeps the
+board on from it (GPIO7 high) and turns it off when the PWR button (GPIO6) is held for 2 s.
+
 **Data between tasks is copied as one set** (1.7.5, #160). `AttitudePitch`, `AccelFiltered` and the
 others are the driver task's working state: only that task reads them one by one (the compass service
 runs in it). Everything else takes `RB02_Attitude_Get()`, except the closed radar, which

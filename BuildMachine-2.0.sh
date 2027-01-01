@@ -289,6 +289,11 @@ build TOUCH-30hz-GPS-1.7 "${T}RB-02-" "RB-02-" app
 build TOUCH-30hz-USB-1.7 "${T}RB-02-" "RB-02-" app
 build TOUCH-30hz-USB-1.7 "${T}RB-09-" "RB-09-" app
 
+# 1.46" ESP32-S3-Touch-LCD-1.46 (RB_02_DISPLAY_146): a QSPI panel with its own clock, so built once as the 1.75".
+echo "[INFO] ===== Building for 1.46\" LCD (no pixel clock) ====="
+build DIAG-TOUCH-DEBUG-1.46 "$T" "" app
+build TOUCH-30hz-USB-1.46 "${T}RB-02-" "RB-02-" app
+
 # 3.5" ESP32-S3-Touch-LCD-3.5 (RB_02_DISPLAY_35): an SPI panel with its own
 # clock, so built once as the 1.75". Touch only; the same variants.
 echo "[INFO] ===== Building for 3.5\" LCD (no pixel clock) ====="
